@@ -1,0 +1,30 @@
+# FICKDECKET button map (gptokeyb -> OpenDeck keyboard shortcuts)
+# Exit the app: SELECT + START (PortMaster hotkey)
+a = space            # PLAY / PAUSE
+b = enter            # CUE  (in a list: open / LOAD TRACK)
+x = y                # SYNC
+y = b                # BROWSE
+back = backspace     # BACK (in a list)
+start = u            # MENU / UTILITY
+guide = n            # MEMORY CUE set (HOME/F key)
+
+up = up              # list up
+down = down          # list down
+left = left          # seek -10 s
+right = right        # seek +10 s
+
+l1 = w               # BEAT JUMP back
+r1 = e               # BEAT JUMP forward
+l2 = minus           # TEMPO -1 %
+r2 = equal           # TEMPO +1 %
+l3 = 0               # TEMPO reset to 0 %
+r3 = k               # MASTER TEMPO (key lock)
+
+left_analog_left  = comma    # JOG nudge back / scrub
+left_analog_right = period   # JOG nudge forward / scrub
+left_analog_up    = up
+left_analog_down  = down
+right_analog_left  = leftbracket   # memory cue previous
+right_analog_right = rightbracket  # memory cue next
+right_analog_up    = z             # waveform zoom in
+right_analog_down  = x             # waveform zoom out

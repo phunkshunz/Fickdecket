@@ -1,0 +1,21 @@
+name: FICKDECKET R36S build
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  r36s:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: target
+          key: r36s-target-${{ hashFiles('Cargo.lock') }}
+      - name: Build PortMaster package
+        run: deploy/r36s/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fickdecket-r36s
+          path: dist/Fickdecket-r36s.zip
