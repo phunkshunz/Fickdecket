@@ -9,7 +9,8 @@ docker run --rm -v "$PWD":/work fickdecket-r36s bash -c '
   echo "glibc needed:" && (objdump -T /tmp/opendeck | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1) &&
   cp /tmp/opendeck deploy/r36s/port/fickdecket/opendeck &&
   mkdir -p deploy/r36s/port/fickdecket/libs.aarch64 &&
-  cp -L /usr/lib/aarch64-linux-gnu/libusb-1.0.so.0 deploy/r36s/port/fickdecket/libs.aarch64/'
+  cp -L "$(ldconfig -p | grep -m1 libusb-1.0.so.0 | sed "s/.*=> //")" deploy/r36s/port/fickdecket/libs.aarch64/ &&
+  chmod -R a+rwX deploy/r36s/port target'
 mkdir -p dist
-(cd deploy/r36s/port && chmod +x Fickdecket.sh fickdecket/opendeck && zip -r ../../../dist/Fickdecket-r36s.zip Fickdecket.sh fickdecket)
+(cd deploy/r36s/port && zip -r ../../../dist/Fickdecket-r36s.zip Fickdecket.sh fickdecket)
 ls -la dist/Fickdecket-r36s.zip
