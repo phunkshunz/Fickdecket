@@ -1,8 +1,30 @@
-# Fickdecket Solo för R36S
+# PHKNZ DJ pocket • R36S • rev 4
 
-Decks4All 1.5.7 med lokala kontroller, en spelare per konsol. Testversion för ARM64, PortMaster, glibc 2.29+ och SDL2 2.0.18+. Inte provad på fysisk R36S.
+[Hämta hela paketet](https://raw.githubusercontent.com/phunkshunz/Fickdecket/r36s-live/R36S/Solo/FickdecketSolo.zip) · [ABOUT](ABOUT.md) · [Spelarvy](player.png)
 
-Installera samma FickdecketSolo.zip på båda. Packa upp FickdecketSolo.sh och FickdecketSolo bredvid varandra i ports på spelkortet. Lägg låtar på varje kort i music bredvid ports. Starta FickdecketSolo under Ports. Logg finns i FickdecketSolo/log.txt.
+Bygger på Kim Schultz Decks4All 1.5.7. ARM64-testversion för ArkOS med SDL2. Testad i emulering. Kontrollera knappar och ljud på hårdvaran före spelning.
+
+Säkerhetskopiera först. Slå ihop mappen med ports/FickdecketSolo och ersätt också ports/FickdecketSolo.sh på båda korten. Behåll data, music och egen pad.conf. Startnamnet i Ports kan fortfarande vara FickdecketSolo. Lägg låtar i music bredvid ports.
+
+## Nytt i spelaren
+
+SELECT + L2 sänker och SELECT + R2 höjer med 0,01 BPM. Håll SELECT först. Håll sedan axelknappen för acceleration. ↑ och ↓ ändrar 0,10. Stäng av SYNC först. Kräver analyserat beatgrid och tillräckligt tempoomfång. Samma BPM garanterar inte samma fas.
+
+START → R2 → Layout → PHKNZ display växlar NIGHT och DAY. Under Layout finns också Text size och DJ LOCK. B sparar. Låset är på från början och spärrar avslut samt byte av ljudutgång och monoläge under uppspelning. Paus och cue fungerar direkt. Pausa före avslut. RESET är fortfarande fysisk.
+
+Rött vid högst 30 sekunder kvar av spåret utanför loop. Fyra segment följer beatgrid. Batterivarning vid 15 % eller lägre. --% betyder att systemet saknar batterivärde.
+
+## Hörlurar
+
+START → R2 → Audio routing & headphone cue. Välj Output mode = STEREO MASTER och Master channel = STEREO. SPLIT CUE delar avsiktligt upp uttaget i två monokanaler. Kopiera Stereo-L-R.wav från programmappen till musikbiblioteket och testa med låg volym. Först vänster två sekunder, sedan höger två sekunder. Om båda hörs i båda öronen, testa ett annat par stereohörlurar direkt i uttaget utan adapter och jämför med USB-ljudkort.
+
+Speaker (restart) → OFF NEXT START. Spara med B, avsluta och öppna igen. SYSTEM återgår till systemets beteende efter omstart av appen. Kräver amixer och en separat högtalarbrytare på ALSA-kort 0 (PHKNZ_CARD kan ändras i pad.conf). UNAVAILABLE innebär att högtalaren kan vara på. Skriptet återställer brytaren vid normal avslutning. Kontrollera ljudet efter omstart.
+
+## Traktor Kontrol S2 MK1 • experimentell HID
+
+Anslut via strömförsörjd USB OTG till en R36S. En värd åt gången. Kontrollen ska vara i HID-läge. Linux behöver läsrätt på /dev/hidraw för 17cc:1101. Spelarroll A använder vänster sida och B höger. Ingen vidarebefordran till andra enheten. Båda använder lokala knappar som tidigare.
+
+PLAY, CUE, SYNC, fyra hot cues i vald bank, IN/OUT, höger loopratt (tryck och vrid), jog för tillfällig fartjustering, tempo, kanalvolym och tre EQ-band. För reglagen förbi aktuellt värde för att ta över. Stäng låtlista och menyer först. Ingen styrning av lampor, crossfader eller S2-ljudkort ingår. Vanliga MIDI-enheter har kvar MIDI Learn under Button & MIDI mapping → X. [Referens för HID-fälten från Mixxx](https://github.com/mixxxdj/mixxx/blob/main/res/controllers/Traktor-Kontrol-S2-MK1-hid-scripts.js).
 
 ## Spelarvy
 
@@ -42,10 +64,3 @@ Packa upp båda objekten direkt i ports. Byt ut startskriptet och programfilerna
 Om starten misslyckas, se FickdecketSolo/log.txt eller ports/FickdecketSolo-error.txt. Vid saknad logg, kontrollera först att skriptet syns i Ports och ligger bredvid programmappen. Loggen visar versionsnummer, ljud, skärm och avslutskod. SDL2 2.28.5 medföljer som reserv. Vid behov kan du lägga en enda rad i FickdecketSolo/pad.conf med SOLO_SDL=bundled för att tvinga reservbiblioteket eller SOLO_SDL=system för att testa systembiblioteket. Radera raden för automatisk kontroll. OD2_PAD_DEBUG=1 visar knappkoder.
 
 Paketet använder SDL2 från projektets cross/lib med borttagen felsökningsinformation. Vid eget bygge kopieras libSDL2-2.0.so.0 till FickdecketSolo/libs med LICENSE-SDL2.txt från cross.
-## Revision 3 • större text
-
-[Ladda ner Fickdecket Solo för R36S](https://raw.githubusercontent.com/phunkshunz/Fickdecket/r36s-live/R36S/Solo/FickdecketSolo.zip) · [Knappguide i PDF](Fickdecket-Solo.pdf)
-
-För uppdatering räcker det att byta ut FickdecketSolo/decks4all.aarch64 på båda korten. Behåll mappen data och pad.conf. Starta om programmet. Välj START → R2 → Layout → Text size. Från översta raden i Layout når du Text size med två tryck uppåt. Välj NORMAL, STOR eller EXTRA STOR med vänster/höger. B sparar valet. Extra stor används första gången med denna revision. Bildytorna är 800 × 600, 720 × 540 och 640 × 480, alla visas på 640 × 480. I de större lägena har låtnamnen fått omslagens plats. Knappmappningen är oförändrad.
-
-PDF-sida 3 är ett förslag, gemensam ljudingångsmix och vidarebefordran av MIDI ingår inte. MIDI Learn finns via R2 → Button & MIDI mapping → välj funktion → X. B sparar.

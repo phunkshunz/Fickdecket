@@ -1,12 +1,12 @@
 diff --git a/port/decks4all.sh b/port/decks4all.sh
-index 7e43173..0939152 100755
+index 7e43173..9b289b4 100755
 --- a/port/decks4all.sh
 +++ b/port/decks4all.sh
-@@ -1,58 +1,69 @@
+@@ -1,58 +1,94 @@
  #!/bin/bash
 -# PORTMASTER: decks4all.zip, decks4all.sh
 -# decks4all -- two-deck DJ player for 720x720 handhelds.
-+# Fickdecket Solo R36S rev 3
++# PHKNZ DJ pocket R36S rev 4
 +solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 +solo_dir="$solo_root/FickdecketSolo"
 +if [ ! -d "$solo_dir" ]; then
@@ -14,7 +14,7 @@ index 7e43173..0939152 100755
 +    exit 1
 +fi
 +exec >"$solo_dir/log.txt" 2>&1 || exit 1
-+echo "Fickdecket Solo R36S rev 3 | $(date) | $(uname -m)"
++echo "PHKNZ DJ pocket R36S rev 4 | $(date) | $(uname -m)"
 +echo "Location: $solo_dir"
 +getconf GNU_LIBC_VERSION || true
 +solo_bin="$solo_dir/decks4all.aarch64"
@@ -97,6 +97,31 @@ index 7e43173..0939152 100755
 +if [ "$SOLO_SDL" = bundled ]; then
 +    export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 +fi
++# Only touch a dedicated boolean speaker switch. Never mute Master or PCM.
++speaker_restore() {
++    if [ -n "${speaker_ctl:-}" ]; then
++        amixer -c "$speaker_card" cset "$speaker_ctl" "$speaker_old" || echo "Speaker restore failed"
++    fi
++}
++unset speaker_ctl
++speaker_card="${PHKNZ_CARD:-0}"
++if grep -qx 'speaker_off = 1' "$OD2_DATA/settings.conf" 2>/dev/null; then
++    export PHKNZ_SPEAKER=unavailable
++    for name in "Speaker Playback Switch" "Speaker Switch" "SPK Playback Switch" "SPK Switch" "Speaker" "SPK"; do
++        ctl="name='$name'"
++        info=$(LC_ALL=C amixer -c "$speaker_card" cget "$ctl" 2>/dev/null) || continue
++        [[ "$info" == *type=BOOLEAN* ]] || continue
++        speaker_old=$(echo "$info" | sed -n 's/^ *: values=//p')
++        [[ "$speaker_old" =~ ^(on|off)(,(on|off))*$ ]] || continue
++        if amixer -c "$speaker_card" cset "$ctl" off; then
++            speaker_ctl="$ctl"
++            trap speaker_restore EXIT
++            export PHKNZ_SPEAKER=muted
++            break
++        fi
++    done
++    echo "PHKNZ speaker $PHKNZ_SPEAKER"
++fi
 +if [ -x "$solo_bin" ]; then
 +    "$solo_bin"
 +    status=$?
@@ -126,7 +151,7 @@ index 7e43173..0939152 100755
 +if type pm_finish >/dev/null 2>&1; then pm_finish; fi
 +exit "$status"
 diff --git a/port/decks4all/port.json b/port/decks4all/port.json
-index 825991b..668ade6 100644
+index 825991b..d644f1a 100644
 --- a/port/decks4all/port.json
 +++ b/port/decks4all/port.json
 @@ -1,28 +1,26 @@
@@ -165,7 +190,7 @@ index 825991b..668ade6 100644
 -}
 \ No newline at end of file
 +  "attr": {
-+    "title": "Fickdecket Solo R36S rev 3",
++    "title": "PHKNZ DJ pocket",
 +    "porter": [
 +      "local"
 +    ],
@@ -183,6 +208,150 @@ index 825991b..668ade6 100644
 +    "inst": "Put MP3, FLAC or WAV files in roms/music, then launch. Settings: in BROWSE press R2. Grid editor: in BROWSE press L2."
 +  }
 +}
+diff --git a/src/engine.c b/src/engine.c
+index 468e0df..c474bc3 100644
+--- a/src/engine.c
++++ b/src/engine.c
+@@ -1458,7 +1458,7 @@ void deck_load(Deck *d, Track *t) {
+ }
+ 
+ void deck_play(Deck *d) {
+-    if (!deck_ready(d)) { msg("DECK %c: load a track first", 'A' + d->id); return; }
++    if (!deck_ready(d)) { msg("DECK %c: load a track first", 'A' + (assigned_deck_b() ? 1 : d->id)); return; }
+     engine_lock();
+     if (d->cue_preview) d->cue_preview = 0;            /* CUE held + PLAY: keep going */
+     else if (d->play_wait) d->play_wait = 0;            /* armed: pressing again cancels */
+@@ -1504,7 +1504,7 @@ void deck_cue_down(Deck *d) {
+     } else if (!d->playing) {
+         if (fabs(d->pos - d->cue) > d->track->rate * 0.004) {
+             d->cue = snap_beat(d, d->pos);
+-            msg("DECK %c: CUE set", 'A' + d->id);
++            msg("DECK %c: CUE set", 'A' + (assigned_deck_b() ? 1 : d->id));
+         }
+         jump_to(d, d->cue);
+         d->playing = 1; d->cue_preview = 1;
+@@ -1529,7 +1529,7 @@ void deck_hotcue(Deck *d, int i) {
+         d->hotcue[i] = snap_beat(d, d->pos) / d->track->rate;
+         engine_unlock();
+         hotcue_save(track_cache_dir(), d->track->path, d->hotcue);
+-        msg("DECK %c: HOT CUE %d set", 'A' + d->id, i + 1);
++        msg("DECK %c: HOT CUE %d set", 'A' + (assigned_deck_b() ? 1 : d->id), i + 1);
+         return;
+     }
+     engine_lock();
+@@ -1547,14 +1547,14 @@ void deck_hotcue(Deck *d, int i) {
+     jump_to(d, np);
+     d->playing = 1;
+     engine_unlock();
+-    msg("DECK %c: HOT CUE %d", 'A' + d->id, i + 1);
++    msg("DECK %c: HOT CUE %d", 'A' + (assigned_deck_b() ? 1 : d->id), i + 1);
+ }
+ 
+ void deck_hotcue_clear(Deck *d, int i) {
+     if (i < 0 || i >= NHOTCUES || !d->track || d->hotcue[i] < 0) return;
+     d->hotcue[i] = -1;
+     hotcue_save(track_cache_dir(), d->track->path, d->hotcue);
+-    msg("DECK %c: HOT CUE %d cleared", 'A' + d->id, i + 1);
++    msg("DECK %c: HOT CUE %d cleared", 'A' + (assigned_deck_b() ? 1 : d->id), i + 1);
+ }
+ 
+ void deck_hpf_toggle(Deck *d) {
+@@ -1562,7 +1562,7 @@ void deck_hpf_toggle(Deck *d) {
+     d->hpf_lock = !d->hpf_lock;
+     int on = d->hpf_lock;
+     engine_unlock();
+-    msg("DECK %c: HPF %d Hz %s", 'A' + d->id, (int)g_eng.hpf_hz, on ? "LOCKED" : "off");
++    msg("DECK %c: HPF %d Hz %s", 'A' + (assigned_deck_b() ? 1 : d->id), (int)g_eng.hpf_hz, on ? "LOCKED" : "off");
+ }
+ 
+ void deck_sync_align_remote(void) {
+@@ -1587,7 +1587,7 @@ void deck_sync_toggle(Deck *d) {
+         msg("Beat sync %s",d->sync ? "ON" : "OFF"); return;
+     }
+     Deck *o = &g_eng.deck[!d->id];
+-    if (d->sync) { engine_lock(); d->sync = 0; d->pll = 1; engine_unlock(); msg("DECK %c: SYNC off", 'A' + d->id); return; }
++    if (d->sync) { engine_lock(); d->sync = 0; d->pll = 1; engine_unlock(); msg("DECK %c: SYNC off", 'A' + (assigned_deck_b() ? 1 : d->id)); return; }
+     if (!deck_has_grid(d) || !deck_has_grid(o)) { msg("SYNC needs both decks analysed"); return; }
+     engine_lock();
+     o->sync = 0; o->pll = 1;
+@@ -1606,14 +1606,14 @@ void deck_sync_toggle(Deck *d) {
+         if (fabs(e) > 0.06) jump_to(d, d->pos + e * beat_frames(d));
+     }
+     engine_unlock();
+-    if (out_of_range) msg("DECK %c: SYNC -- tempo outside +/-%.0f%%", 'A' + d->id, d->range * 100);
+-    else msg("DECK %c: SYNC to %.2f BPM", 'A' + d->id, lead_bpm);
++    if (out_of_range) msg("DECK %c: SYNC -- tempo outside +/-%.0f%%", 'A' + (assigned_deck_b() ? 1 : d->id), d->range * 100);
++    else msg("DECK %c: SYNC to %.2f BPM", 'A' + (assigned_deck_b() ? 1 : d->id), lead_bpm);
+ }
+ 
+ void deck_loop_toggle(Deck *d) {
+     if (!deck_ready(d)) return;
+-    if (d->loop_on) { engine_lock(); slip_end(d,ACT_A_LOOP); d->loop_on = 0; engine_unlock(); msg("DECK %c: LOOP exit", 'A' + d->id); return; }
+-    if (!deck_has_grid(d)) { msg("DECK %c: no beat grid yet", 'A' + d->id); return; }
++    if (d->loop_on) { engine_lock(); slip_end(d,ACT_A_LOOP); d->loop_on = 0; engine_unlock(); msg("DECK %c: LOOP exit", 'A' + (assigned_deck_b() ? 1 : d->id)); return; }
++    if (!deck_has_grid(d)) { msg("DECK %c: no beat grid yet", 'A' + (assigned_deck_b() ? 1 : d->id)); return; }
+     engine_lock();
+     double s = g_eng.quantize ? beat_floor(d, d->pos) : d->pos;
+     if (d->slip) slip_start(d,ACT_A_LOOP);
+@@ -1623,7 +1623,7 @@ void deck_loop_toggle(Deck *d) {
+     d->loop_end = s+len;
+     d->loop_on = 1;
+     engine_unlock();
+-    msg("DECK %c: LOOP %g", 'A' + d->id, d->loop_beats);
++    msg("DECK %c: LOOP %g", 'A' + (assigned_deck_b() ? 1 : d->id), d->loop_beats);
+ }
+ 
+ void deck_loop_scale(Deck *d, float f) {
+@@ -1637,19 +1637,19 @@ void deck_loop_scale(Deck *d, float f) {
+         if (d->pos >= d->loop_end) jump_to(d, d->loop_start + fmod(d->pos - d->loop_start, len));
+     }
+     engine_unlock();
+-    msg("DECK %c: LOOP %s%g beats", 'A' + d->id, nb < 1 ? "1/" : "", nb < 1 ? 1 / nb : nb);
++    msg("DECK %c: LOOP %s%g beats", 'A' + (assigned_deck_b() ? 1 : d->id), nb < 1 ? "1/" : "", nb < 1 ? 1 / nb : nb);
+ }
+ 
+ void deck_keylock_toggle(Deck *d) {
+     engine_lock(); d->keylock = !d->keylock; d->key_shift=0; d->ws_active = 0; engine_unlock();
+-    msg("DECK %c: KEY LOCK %s", 'A' + d->id, d->keylock ? "on" : "off");
++    msg("DECK %c: KEY LOCK %s", 'A' + (assigned_deck_b() ? 1 : d->id), d->keylock ? "on" : "off");
+ }
+ 
+ void deck_tempo_nudge(Deck *d, double delta) {
+     if (layout_single_deck() && d->sync) { msg("Turn SYNC off to change tempo"); return; }
+     if (d->sync) {                         /* audio thread writes tempo while synced */
+         engine_lock(); d->sync = 0; d->pll = 1; engine_unlock();
+-        msg("DECK %c: SYNC off (tempo moved)", 'A' + d->id);
++        msg("DECK %c: SYNC off (tempo moved)", 'A' + (assigned_deck_b() ? 1 : d->id));
+     }
+     double t = d->tempo + delta;
+     if (t > d->range) t = d->range; if (t < -d->range) t = -d->range;
+@@ -1659,7 +1659,7 @@ void deck_tempo_nudge(Deck *d, double delta) {
+ void deck_tempo_reset(Deck *d) {
+     if (layout_single_deck() && d->sync) { msg("Turn SYNC off to change tempo"); return; }
+     engine_lock(); d->sync = 0; d->pll = 1; d->tempo = 0; engine_unlock();
+-    msg("DECK %c: TEMPO 0", 'A' + d->id);
++    msg("DECK %c: TEMPO 0", 'A' + (assigned_deck_b() ? 1 : d->id));
+ }
+ 
+ static void cue_call(Deck *d,double in,double out) {
+@@ -1804,7 +1804,7 @@ void deck_reloop(Deck *d) {
+ }
+ 
+ void deck_beat_jump(Deck *d, double beats) {
+-    if (!deck_has_grid(d)) { msg("DECK %c: no beat grid yet", 'A' + d->id); return; }
++    if (!deck_has_grid(d)) { msg("DECK %c: no beat grid yet", 'A' + (assigned_deck_b() ? 1 : d->id)); return; }
+     engine_lock();
+     double delta = beats * beat_frames(d);
+     double np = d->pos + delta;
+@@ -1819,7 +1819,7 @@ void deck_beat_jump(Deck *d, double beats) {
+     if (d->loop_on) { d->loop_start += delta; d->loop_end += delta; }
+     jump_to(d, np);
+     engine_unlock();
+-    msg("DECK %c: JUMP %+g", 'A' + d->id, beats);
++    msg("DECK %c: JUMP %+g", 'A' + (assigned_deck_b() ? 1 : d->id), beats);
+ }
+ 
+ void deck_seek_seconds(Deck *d, double s) {
 diff --git a/src/link.c b/src/link.c
 index 16e5040..2ab9790 100644
 --- a/src/link.c
@@ -214,9 +383,18 @@ index 16e5040..2ab9790 100644
      if ((g_set.single==3 || g_set.single==4) && (i==2 || i==5 || i==7)) {
          ui_toast("Double Deck Host uses library sharing and host audio"); return;
 diff --git a/src/main.c b/src/main.c
-index c663fb1..072a7e2 100644
+index c663fb1..5c25b5e 100644
 --- a/src/main.c
 +++ b/src/main.c
+@@ -213,7 +213,7 @@ static void load_to(int k) {
+         g_ui.browser=0; return;
+     }
+     Deck *d = &g_eng.deck[k];
+-    if (d->playing) { ui_toast("DECK %c is playing -- pause it to load", 'A' + k); return; }
++    if (d->playing) { ui_toast("DECK %c is playing -- pause it to load", 'A' + (assigned_deck_b()?1:k)); return; }
+     LibEntry *e = &g_lib.e[g_ui.sel];
+     Track *t = track_load(e->path, g_eng.rate, g_cache, 1);
+     deck_load(d, t);
 @@ -798,9 +798,9 @@ static void browser_press(int b) {
      case B_L1:    g_ui.sel -= ui_browser_rows(); break;
      case B_R1:    g_ui.sel += ui_browser_rows(); break;
@@ -230,7 +408,7 @@ index c663fb1..072a7e2 100644
      case B_START: g_ui.browser = 0; break;
      case B_R2:    g_ui.settings = 1; break;
      case B_L2:
-@@ -1264,7 +1264,55 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
+@@ -1264,7 +1264,59 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
      return 0;
  }
  
@@ -248,7 +426,9 @@ index c663fb1..072a7e2 100644
 +        ui_toast(d->sync ? "Turn SYNC off first" : "No BPM grid");
 +        return;
 +    }
-+    double delta = (b == B_RIGHT || b == B_UP ? .1 : -.1) / d->track->bpm;
++    int units = b==B_R2 ? 1 : b==B_L2 ? -1 : b==B_UP ? 10 : -10;
++    double target=(round(bpm*100.0)+units)/100.0;
++    double delta=(target-bpm)/d->track->bpm;
 +    if (fabs(d->tempo + delta) > d->range + 1e-10) {
 +        fine_button = -1;
 +        ui_toast("Tempo limit");
@@ -260,7 +440,7 @@ index c663fb1..072a7e2 100644
 +static void fine_tick(Uint32 now) {
 +    if (fine_button < 0) return;
 +    if (g_held[B_START] || !g_held[fine_button] || g_ui.mixer_open ||
-+        g_ui.settings || g_ed.open || g_ui.browser || g_fn_held || g_held[B_SELECT]) {
++        g_ui.settings || g_ed.open || g_ui.browser || g_fn_held || (!!g_held[B_SELECT] != (fine_button==B_L2 || fine_button==B_R2))) {
 +        fine_button = -1; return;
 +    }
 +    Uint32 elapsed = now - fine_since;
@@ -278,7 +458,9 @@ index c663fb1..072a7e2 100644
 +            g_held[b] = g_ui.pad_held[b] = 1;
 +            g_down_at[b] = g_repeat_at[b] = exit_at = SDL_GetTicks();
 +            g_start_armed = g_start_map = 0;
-+            g_start_used = live_exit = 1;
++            g_start_used = 1;
++            live_exit = !(g_set.dj_lock && (g_eng.deck[0].playing || g_eng.deck[0].play_wait || g_eng.deck[0].cue_preview));
++            if(!live_exit) ui_toast("DJ LOCK - pause before exit");
 +            live_count = 0;
 +            return;
 +        }
@@ -286,7 +468,7 @@ index c663fb1..072a7e2 100644
      Deck *A = &g_eng.deck[0], *B = &g_eng.deck[1];
      g_last_input = now_seconds();
      g_held[b] = 1; g_ui.pad_held[b] = 1; g_down_at[b] = g_repeat_at[b] = SDL_GetTicks();
-@@ -1274,8 +1322,7 @@ static void press(int b) {
+@@ -1274,8 +1326,7 @@ static void press(int b) {
       * Set this before routing to editor, browser, mixer or deck handlers so
       * releasing START cannot accidentally dispatch its plain BROWSE action. */
      if (b != B_START && b != B_SELECT && g_held[B_START] && g_start_armed) g_start_used = 1;
@@ -296,7 +478,7 @@ index c663fb1..072a7e2 100644
      if (g_ui.settings) { settings_press(b); return; }
      if (g_ed.open) {
          /* Grid Editor uses the same tap/hold START gesture as the deck. Do not
-@@ -1297,22 +1344,30 @@ static void press(int b) {
+@@ -1297,22 +1348,31 @@ static void press(int b) {
          }
          return;
      }
@@ -305,7 +487,8 @@ index c663fb1..072a7e2 100644
      /* the deck screen: whatever the mapping says (the default is the original layout) */
      if (b == B_START && !g_held[B_SELECT] && !g_fn_held) { g_start_armed = 1; g_start_used = 0; return; }
      int layer = g_held[B_SELECT] ? LAYER_SELECT : g_fn_held ? LAYER_FN : g_held[B_START] && g_start_armed ? LAYER_START : LAYER_PLAIN;
-+    if (layer == LAYER_PLAIN && (b == B_UP || b == B_DOWN)) {
++    if ((layer == LAYER_PLAIN && (b == B_UP || b == B_DOWN)) ||
++        (layer == LAYER_SELECT && (b==B_L2 || b==B_R2) && !g_ui.mixer_open)) {
 +        fine_button = b;
 +        fine_since = fine_last = SDL_GetTicks();
 +        fine_step(b);
@@ -329,7 +512,7 @@ index c663fb1..072a7e2 100644
              (float)g_editor_hot_slot[b]);
          else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
          g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
-@@ -1343,6 +1398,20 @@ static void release(int b) {
+@@ -1343,6 +1403,20 @@ static void release(int b) {
      mapping_pad_release(b);
  }
  
@@ -350,7 +533,7 @@ index c663fb1..072a7e2 100644
  /* FN (the handheld's FN key, TAB on a keyboard) is a layer key like SELECT:
   * buttons pressed while it is held use the FN layer. It has no action of its
   * own, and START is a plain button while it is held. Each source is tracked
-@@ -1352,7 +1421,9 @@ static int g_fn_src;
+@@ -1352,7 +1426,9 @@ static int g_fn_src;
  static void fn_source(int src, int down) {
      int was = g_fn_held;
      g_fn_src = down ? g_fn_src | src : g_fn_src & ~src;
@@ -361,7 +544,7 @@ index c663fb1..072a7e2 100644
      if (g_fn_held == was) return;
      g_last_input = now_seconds();
      if (g_fn_held && g_held[B_START] && g_start_armed) g_start_used = 1;   /* START + FN is not a START tap */
-@@ -1520,7 +1591,7 @@ static void continuous(float dt) {
+@@ -1520,7 +1596,7 @@ static void continuous(float dt) {
      }
      if (g_ed.open && !g_ui.settings) {
          for (int b = 0; b < B_COUNT && !remote_library_client(); b++) {
@@ -370,7 +553,7 @@ index c663fb1..072a7e2 100644
                  if (g_ed.cues.mask & (1u << g_editor_hot_slot[b])) {
                      editor_hotcue_delete(g_editor_hot_slot[b]);
                      g_editor_hot_deleted[b] = 1;
-@@ -1580,7 +1651,7 @@ static void continuous(float dt) {
+@@ -1580,7 +1656,7 @@ static void continuous(float dt) {
      int deck_screen = !g_ui.settings && !g_ed.open && !g_ui.browser;
      for (int k = 0; k < 2; k++) g_ui.hc_bank[k] = deck_screen && !g_held[B_SELECT] ? hc_bank(k) : -1;
      for (int b = 0; b < B_COUNT; b++)                  /* hot cue button held 1 s: clear it */
@@ -379,7 +562,7 @@ index c663fb1..072a7e2 100644
              int v = g_hc_btn[b] - 1;
              deck_hotcue_clear(&g_eng.deck[v / NHOTCUES], v % NHOTCUES);
              g_hc_done[b] = 1;
-@@ -1670,7 +1741,11 @@ static void drop_path(const char *p) {
+@@ -1670,7 +1746,11 @@ static void drop_path(const char *p) {
      g_ui.browser = 1;
      ui_toast("Music folder: %d tracks", g_lib.ntracks);
  }
@@ -392,7 +575,7 @@ index c663fb1..072a7e2 100644
  
  /* ---- offline test mode ----------------------------------------------------
   * OD2_TEST=1 OD2_LOAD_A=file OD2_LOAD_B=file OD2_SECONDS=20
-@@ -1693,6 +1768,9 @@ static int g_phys_w = 720, g_phys_h = 720;          /* the size screen_pick() wa
+@@ -1693,6 +1773,9 @@ static int g_phys_w = 720, g_phys_h = 720;          /* the size screen_pick() wa
  static void layout_size(int w, int h, int text, double *pw, double *ph) {
      /* Keep the shared layout bounded on desktop and handheld alike. */
      double lh = h < 400 ? 480 : h < 600 ? 600 : (h > 900 ? 720 : h), lw = w * lh / h;   /* 480x320 -> 720x480 (compact) */
@@ -402,19 +585,19 @@ index c663fb1..072a7e2 100644
      if (text > 0 && lh > 600) { double t = text >= 2 ? 600 : (lh + 600) / 2; lw = lw * t / lh; lh = t; }
      if (lw < 640) { lh = lh * 640 / lw; lw = 640; }
      if (lw > 1920) { lh = lh * 1920 / lw; lw = 1920; }
-@@ -2240,7 +2318,10 @@ int main(int argc, char **argv) {
+@@ -2240,7 +2323,10 @@ int main(int argc, char **argv) {
      }
      od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
      g_start = now_seconds();
 -    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 +    SDL_version sv; SDL_GetVersion(&sv);
-+    od2_log("SDL %u.%u.%u, Solo R36S rev 3", sv.major,sv.minor,sv.patch);
++    od2_log("SDL %u.%u.%u, PHKNZ DJ pocket R36S rev 4", sv.major,sv.minor,sv.patch);
 +    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 +    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
      SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
      SDL_SetHint(SDL_HINT_VIDEO_DOUBLE_BUFFER, "1");
      /* Pad: on ROCKNIX the launcher passes the firmware's own button map
-@@ -2269,7 +2350,7 @@ int main(int argc, char **argv) {
+@@ -2269,7 +2355,7 @@ int main(int argc, char **argv) {
      library_setup();
      library_open(g_music, g_cache, g_eng.rate);
  
@@ -423,7 +606,16 @@ index c663fb1..072a7e2 100644
      SDL_DisplayMode dm;
      int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
                    && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
-@@ -2331,7 +2412,16 @@ int main(int argc, char **argv) {
+@@ -2284,7 +2370,7 @@ int main(int argc, char **argv) {
+     if (SCREEN_W != pw || SCREEN_H != ph || g_desktop) SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+     Uint32 wf = SDL_WINDOW_SHOWN | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)
+               | (g_desktop ? SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI : 0);
+-    SDL_Window *win = SDL_CreateWindow("decks4all", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, pw, ph, wf);
++    SDL_Window *win = SDL_CreateWindow("PHKNZ DJ pocket", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, pw, ph, wf);
+     if (!win) { od2_log("window: %s", SDL_GetError()); return 1; }
+     SDL_Renderer *r = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+     if (!r) r = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+@@ -2331,7 +2417,16 @@ int main(int argc, char **argv) {
          SDL_Event e;
          while (SDL_PollEvent(&e)) {
              switch (e.type) {
@@ -441,7 +633,7 @@ index c663fb1..072a7e2 100644
              case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
                  if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
                      (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
-@@ -2359,7 +2449,7 @@ int main(int argc, char **argv) {
+@@ -2359,7 +2454,7 @@ int main(int argc, char **argv) {
                  break;
  #endif
              case SDL_WINDOWEVENT:
@@ -450,7 +642,7 @@ index c663fb1..072a7e2 100644
                  if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
                      wave_cancel();
                      desktop_resize(win, r, e.window.data1, e.window.data2);
-@@ -2428,8 +2518,8 @@ int main(int argc, char **argv) {
+@@ -2428,8 +2523,8 @@ int main(int argc, char **argv) {
                  break;
              }
              case SDL_CONTROLLERAXISMOTION: {           /* analog triggers act as L2 / R2 */
@@ -461,7 +653,7 @@ index c663fb1..072a7e2 100644
                  int k = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : -1;
                  if (k < 0) break;
                  int on = tr[k] ? e.caxis.value > 8000 : e.caxis.value > 16000;
-@@ -2445,7 +2535,7 @@ int main(int argc, char **argv) {
+@@ -2445,7 +2540,7 @@ int main(int argc, char **argv) {
                  break;
              case SDL_CONTROLLERDEVICEREMOVED:
                  if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
@@ -470,7 +662,7 @@ index c663fb1..072a7e2 100644
                      pad_guide_check();
                  }
                  break;
-@@ -2581,7 +2671,7 @@ int main(int argc, char **argv) {
+@@ -2581,7 +2676,7 @@ int main(int argc, char **argv) {
                  case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
                  case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
                  case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
@@ -479,7 +671,7 @@ index c663fb1..072a7e2 100644
                  case SDLK_F11:                         /* desktop: fullscreen on / off */
                      if (g_desktop && e.type == SDL_KEYDOWN)
                          SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-@@ -2600,6 +2690,19 @@ int main(int argc, char **argv) {
+@@ -2600,6 +2695,20 @@ int main(int argc, char **argv) {
          float dt = (float)(now - last); last = now;
          if (dt > 0.1f) dt = 0.1f;
          { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }
@@ -489,8 +681,9 @@ index c663fb1..072a7e2 100644
 +            Uint32 ms = SDL_GetTicks() - exit_at;
 +            if (ms >= 5000u) {
 +                live_exit = 0;
-+                if (g_ui.settings) settings_save();
-+                g_quit = 1;
++                if(g_set.dj_lock && (g_eng.deck[0].playing || g_eng.deck[0].play_wait || g_eng.deck[0].cue_preview))
++                    ui_toast("DJ LOCK - pause before exit");
++                else { settings_save(); g_quit=1; }
 +            } else if (live_count != 5-(int)(ms/1000)) {
 +                live_count = 5-(int)(ms/1000);
 +                ui_toast("EXIT %ds - release to cancel",live_count);
@@ -500,7 +693,7 @@ index c663fb1..072a7e2 100644
          link_tick(now);
          service_remote_library_request();
 diff --git a/src/mapping.c b/src/mapping.c
-index e0b360b..44453f9 100644
+index e0b360b..91b5455 100644
 --- a/src/mapping.c
 +++ b/src/mapping.c
 @@ -264,17 +264,21 @@ void mapping_defaults(void) {
@@ -531,28 +724,202 @@ index e0b360b..44453f9 100644
          h[B_L2] = ACT_LOOP_IN; h[B_R2] = ACT_LOOP_OUT;
          h[B_L3] = ACT_SLIP; h[B_R3] = ACT_VINYL;
          memset(g_midi_map, 0, sizeof g_midi_map);
+@@ -794,14 +798,118 @@ static void midi_bytes(const uint8_t *buf, int r) {
+ void mapping_midi_inject(const uint8_t *b, int n) { midi_bytes(b, n); }
+ 
+ /* returns the number of MIDI bytes handled (the main loop treats them as input) */
++/* PHKNZ DJ pocket, GPL-3.0-or-later. Input field offsets checked against
++ * Mixxx res/controllers/Traktor-Kontrol-S2-MK1-hid-scripts.js (leifhelm).
++ * Linux hidraw includes the report ID. Never claim the audio interface. */
++#ifdef __linux__
++#include <fcntl.h>
++#include <unistd.h>
++#include <errno.h>
++static int s2fd=-1, s2side=-1;
++static unsigned char prev1[15],prev2[51],owned[12];
++static const int buttons[]={ACT_A_PLAY,ACT_A_CUE,ACT_A_SYNC,ACT_HOT1,ACT_HOT2,
++ ACT_HOT3,ACT_HOT4,ACT_LOOP_IN,ACT_LOOP_OUT,ACT_A_LOOP};
++static void s2_reset(void){
++    for(int i=0;i<10;i++) if(owned[i])action_up(buttons[i]);
++    memset(owned,0,sizeof owned);
++    prev1[0]=prev2[0]=0;
++}
++static int s2_word(const uint8_t *p,int i){return p[i]+256*p[i+1];}
++static int s2_event(const uint8_t *p,int n,int side){
++    if(n<1)return 0;
++    if(side!=s2side){s2_reset();s2side=side;}
++    int changed=0;
++    int blocked=g_ui.settings || g_ui.browser || g_ed.open;
++    if(p[0]==1 && n>=15){
++        int jog=side?5:1;
++        if(prev1[0] && !blocked){
++            int ticks=((p[jog]-prev1[jog]+128)&255)-128;
++            if(ticks && abs(ticks)<64){action_value(ACT_A_JOG64,64+ticks);changed++;}
++        }
++        int transport=13-side,loop=9+2*side;
++        int offsets[]={transport,transport,transport,transport,transport,transport,transport,loop,loop,14};
++        int bits[]={16,32,64,8,4,2,1,64,32,side?64:4};
++        if(prev1[0])for(int i=0;i<10;i++){
++            int off=offsets[i];
++            if(!((prev1[off]^p[off])&bits[i]))continue;
++            if(p[off]&bits[i]){
++                if(blocked)continue;
++                owned[i]=1;action_down(buttons[i]);
++            }else if(owned[i]){owned[i]=0;action_up(buttons[i]);}
++            changed++;
++        }
++        memcpy(prev1,p,sizeof prev1);
++    }else if(p[0]==2 && n>=51){
++        const int fields[2][5]={{43,17,37,39,15},{45,33,35,41,31}};
++
++        if(!prev2[0] || blocked){memcpy(prev2,p,sizeof prev2);return 0;}
++        int off=side?4:2;
++        int delta=((p[off]-prev2[off]+8)&15)-8;
++        if(delta && abs(delta)<=4){
++            int a=delta>0?ACT_A_LOOP_X2:ACT_A_LOOP_HALF;
++            for(int j=0;j<abs(delta);j++){action_down(a);action_up(a);}
++            changed++;
++        }
++        prev2[off]=p[off];
++        for(int i=0;i<5;i++){
++            off=fields[side][i];
++            int raw=s2_word(p,off),old=s2_word(prev2,off);
++            if(raw>4095 || abs(raw-old)<16)continue;
++            memcpy(prev2+off,p+off,2);
++            Deck *d=&g_eng.deck[0];
++            float target=i==0?d->volume:i<4?d->eq[i-1]:d->range>0?.5f+.5f*d->tempo/d->range:.5f;
++            float v=raw/4095.f;
++            if(fabsf(v-target)>.04f && (v-target)*(old/4095.f-target)>0)continue;
++            if(i==4){
++                if(!d->sync && d->track)deck_tempo_nudge(d,((abs(raw-2048)<24)?0:(2*v-1)*d->range)-d->tempo);
++            }else if(!i)d->volume=v;
++            else d->eq[i-1]=abs(raw-2048)<40?.5f:v;
++            changed++;
++        }
++    }
++    return changed;
++}
++static int s2_poll(void){
++    static double retry;
++    if(s2fd<0){
++        if(now_seconds()<retry)return 0;
++        retry=now_seconds()+3;
++        for(int i=0;i<32;i++){
++            char path[128],line[256];
++            snprintf(path,sizeof path,"/sys/class/hidraw/hidraw%d/device/uevent",i);
++            FILE *f=fopen(path,"r");if(!f)continue;
++            unsigned bus,v,p;int found=0;
++            while(fgets(line,sizeof line,f))
++                if(sscanf(line,"HID_ID=%x:%x:%x",&bus,&v,&p)==3 && bus==3 && v==0x17cc && p==0x1101)found=1;
++            fclose(f);if(!found)continue;
++            snprintf(path,sizeof path,"/dev/hidraw%d",i);
++            s2fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
++            if(s2fd>=0){ui_toast("S2 MK1 HID - %c",assigned_deck_b()?'B':'A');break;}
++            if(errno==EACCES)od2_log("S2: read permission needed on %s",path);
++        }
++    }
++    int events=0;
++    for(int i=0;s2fd>=0 && i<64;i++){
++        uint8_t buf[128];int n=read(s2fd,buf,sizeof buf);
++        if(n<0 && (errno==EAGAIN || errno==EINTR))break;
++        if(n<=0){close(s2fd);s2fd=-1;s2_reset();ui_toast("S2 disconnected");break;}
++        events+=s2_event(buf,n,!!assigned_deck_b());
++    }
++    return events;
++}
++#else
++static int s2_poll(void){return 0;}
++#endif
++
+ int mapping_midi_poll(void) {
++    int hid=s2_poll();
+     double now = now_seconds();
+     if (g_mfd < 0) {
+         if (now - g_mscan > 2.0) { g_mscan = now; midi_open(); }
+-        return 0;
++        return hid;
+     }
+     uint8_t buf[512];
+-    int total = 0;
++    int total = hid;
+     for (int guard = 0; guard < 8; guard++) {
+         int r = plat_midi_read(buf, sizeof buf);
+         if (r < 0) {
+diff --git a/src/od2.h b/src/od2.h
+index d9ee039..5618cfc 100644
+--- a/src/od2.h
++++ b/src/od2.h
+@@ -865,6 +865,7 @@ typedef struct {
+     int bcols;                    /* browser columns, BC_* bits */
+     int list_sort;                /* sort inside playlists / PREPARE / HISTORY: 0 list order, else SORT_* + 1 */
+     int prep_autoremove;          /* a played track leaves PREPARE */
++    int dj_lock, speaker_off;
+ } Settings;
+ enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
+ #define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
+@@ -985,7 +986,7 @@ enum {
+ };
+ /* stems and layout submenu rows (settings.c) */
+ #define NSTEMROWS 3
+-#define NLAYOUTROWS 14
++#define NLAYOUTROWS 16
+ const char *stem_row_name(int i);
+ void        stem_row_value(int i, char *buf, size_t n);
+ void        stem_row_change(int i, int dir);
+@@ -1014,7 +1015,7 @@ void        gain_row_value(int i, char *buf, size_t n);
+ void        gain_row_change(int i, int dir);
+ void        gain_apply(void);
+ /* audio routing submenu rows (settings.c) */
+-#define NAUDIO 10
++#define NAUDIO 11
+ int audio_row_count(void);
+ int audio_row_height(void);
+ const char *audio_row_name(int i);
 diff --git a/src/settings.c b/src/settings.c
-index dc48b87..c01d0c3 100644
+index dc48b87..7226918 100644
 --- a/src/settings.c
 +++ b/src/settings.c
-@@ -205,6 +205,7 @@ void settings_change(int i, int dir) {
+@@ -205,6 +205,9 @@ void settings_change(int i, int dir) {
  
  void settings_load(const char *data_dir) {
      snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
 +    g_set.text_size=2;
++    int migrated=0; g_set.dj_lock=1;
++    g_set.palette=5;
      g_set.bcols = BC_DEFAULT;
      const char *e = getenv("OD2_FPS");
      if (e && *e) g_set.fps = atoi(e) >= 45 ? 60 : 30;
-@@ -290,7 +291,7 @@ void settings_load(const char *data_dir) {
+@@ -290,7 +293,9 @@ void settings_load(const char *data_dir) {
              else if (!strcmp(k, "layout_eq")) g_set.lay_eq = v != 0;
              else if (!strcmp(k, "layout_hint_lines")) g_set.lay_hints = v != 0;
              else if (!strcmp(k, "layout_stem_lanes")) g_set.lay_lanes = v != 0;
 -            else if (!strcmp(k, "text_size")) g_set.text_size = clampi(v, 0, 2);
++            else if (!strcmp(k,"speaker_off")) g_set.speaker_off=!!v;
++            else if (!strcmp(k,"dj_lock")) {migrated=1;g_set.dj_lock=v!=0;}
 +            else if (!strcmp(k, "solo_text_size")) g_set.text_size = clampi(v, 0, 2);
              else if (!strcmp(k, "layout_mirror_strip")) g_set.lay_mirror = v != 0;
              /* Big resolution mode was removed. Ignore its old keys so older
               * settings files remain readable without reviving the feature. */
-@@ -339,7 +340,7 @@ void settings_save(void) {
+@@ -299,6 +304,7 @@ void settings_load(const char *data_dir) {
+         fclose(f);
+         od2_log("settings: loaded %s", g_path);
+     }
++    if (!migrated && !g_set.skin && !g_set.palette && !g_set.wave) g_set.palette=5;
+     configure_host_layout();
+     if (g_set.single && !(g_set.single==3 && g_set.wifi_topology==1)) g_set.dual=0;
+     apply(-1);
+@@ -306,7 +312,9 @@ void settings_load(const char *data_dir) {
+ 
+ void settings_save(void) {
+     if (!g_path[0]) return;
+-    FILE *f = fopen(g_path, "w");
++    char tmp[sizeof g_path+8];
++    snprintf(tmp,sizeof tmp,"%s.tmp",g_path);
++    FILE *f = fopen(tmp, "w");
+     if (!f) { od2_log("settings: cannot write %s", g_path); return; }
+     fprintf(f, "# decks4all settings (edit in the app: BROWSE, then R2)\n");
+     { int old = ui_legacy_index(g_set.skin, g_set.palette);
+@@ -339,13 +347,16 @@ void settings_save(void) {
              g_set.single, g_set.hide_mixer, (int)(2*g_set.jump_beats));
      fprintf(f, "layout_stem_faders = %d\nlayout_eq = %d\nlayout_hint_lines = %d\nlayout_stem_lanes = %d\n",
              g_set.lay_stem_faders, g_set.lay_eq, g_set.lay_hints, g_set.lay_lanes);
@@ -561,16 +928,68 @@ index dc48b87..c01d0c3 100644
      fprintf(f, "layout_mirror_strip = %d\n", g_set.lay_mirror);
      fprintf(f, "dual_view = %d\n", g_set.dual_view);
      fprintf(f,"pair_swap = %d\ndeck_a_dev = %s\ndeck_b_dev = %s\nquad_dev = %s\n",
-@@ -542,7 +543,7 @@ static const char *LAYOUT_NAMES[NLAYOUTROWS] = {
+             g_set.pair_swap,g_set.deck_dev[0],g_set.deck_dev[1],g_set.quad_dev);
+     fprintf(f, "out_dev = %s\ncue_dev = %s\n", g_set.out_dev, g_set.cue_dev);
+-    fclose(f);
++    fprintf(f,"speaker_off = %d\n",g_set.speaker_off);
++    fprintf(f,"dj_lock = %d\n",g_set.dj_lock);
++    int failed=ferror(f);
++    if(fclose(f) || failed || rename(tmp,g_path)) { remove(tmp); ui_toast("Settings save failed"); return; }
+     od2_log("settings: saved");
+ }
+ 
+@@ -418,7 +429,7 @@ void gain_row_change(int i, int dir) {
+ static const char *AUD_NAMES[NAUDIO] = {
+     "Output mode", "Master output", "Headphone cue output", "Deck A headphone cue",
+     "Deck B headphone cue", "Headphone cue / master mix", "Headphone level", "Master channel",
+-    "Master in headphones when no cue", "Master / headphone sync",
++    "Master in headphones when no cue", "Master / headphone sync", "Speaker (restart)",
+ };
+ int audio_row_count(void) {
+     return g_set.out_mode==OUT_DECK_QUAD?4:g_set.out_mode==OUT_DECK_TWO?3:NAUDIO;
+@@ -454,6 +465,11 @@ void audio_row_value(int i, char *b, size_t n) {
+     case 3: case 4: snprintf(b, n, "%s", g_eng.pfl[i - 3] ? "ON" : "OFF"); break;
+     case 5: snprintf(b, n, g_set.cue_mix == 0 ? "CUE ONLY" : g_set.cue_mix == 100 ? "MASTER ONLY" : "%d %% master", g_set.cue_mix); break;
+     case 6: snprintf(b, n, "%d %%", g_set.cue_level); break;
++    case 10: {
++        const char *state=getenv("PHKNZ_SPEAKER");
++        snprintf(b,n,"%s",!g_set.speaker_off?"SYSTEM":!state?"OFF NEXT START":!strcmp(state,"muted")?"OFF":"UNAVAILABLE");
++        break;
++    }
+     case 7: snprintf(b, n, "%s", g_set.master_mono ? "MONO" : "STEREO"); break;
+     case 8: snprintf(b, n, "%s", g_set.hp_auto ? "ON" : "OFF"); break;
+     case 9: if (g_set.out_mode != OUT_TWO) snprintf(b, n, "(used in TWO DEVICES mode)");
+@@ -486,6 +502,9 @@ void audio_apply_routing(void) {
+ 
+ void audio_row_change(int i, int dir) {
+     if (i<0 || i>=audio_row_count()) return;
++    if(g_set.dj_lock && g_eng.deck[0].playing && (i<=2 || i==7)){
++        ui_toast("DJ LOCK - pause before routing");return;
++    }
+     if (i && g_set.out_mode==OUT_DECK_QUAD) {
+         if (i==1) { cycle_device(g_set.quad_dev,sizeof g_set.quad_dev,dir); audio_apply_routing(); }
+         else {
+@@ -507,6 +526,7 @@ void audio_row_change(int i, int dir) {
+     case 3: case 4: g_eng.pfl[i - 3] = !g_eng.pfl[i - 3]; break;
+     case 5: g_set.cue_mix += dir * 10; if (g_set.cue_mix < 0) g_set.cue_mix = 0; if (g_set.cue_mix > 100) g_set.cue_mix = 100; g_eng.cue_mix = g_set.cue_mix / 100.f; break;
+     case 6: g_set.cue_level += dir * 5; if (g_set.cue_level < 0) g_set.cue_level = 0; if (g_set.cue_level > 100) g_set.cue_level = 100; g_eng.cue_level = g_set.cue_level / 100.f; break;
++    case 10: g_set.speaker_off^=1; ui_toast("Restart app to apply");break;
+     case 7: g_set.master_mono = !g_set.master_mono; g_eng.master_mono = g_set.master_mono; break;
+     case 8: g_set.hp_auto = !g_set.hp_auto; g_eng.hp_auto = g_set.hp_auto; break;
+     case 9: if (g_set.out_mode == OUT_TWO) { g_set.hp_sync = clampi(g_set.hp_sync + dir * 2, -150, 150); engine_set_sync(g_set.hp_sync); } break;
+@@ -540,9 +560,9 @@ static const char *LAYOUT_NAMES[NLAYOUTROWS] = {
+     "Hint lines at the bottom (cheat sheet)", "Stem lanes in the waveform",
+     "Theme", "Theme colours", "Waveform colours", "Background (FRUTIGER AERO)",
      "Text size",
-     "Deck B's EQ / stem fader order",
+-    "Deck B's EQ / stem fader order",
++    "Deck B's EQ / stem fader order", "PHKNZ display", "DJ LOCK",
  };
 -static const char *TEXT_SIZE_NAMES[] = { "NORMAL", "LARGE", "LARGEST" };
 +static const char *TEXT_SIZE_NAMES[] = { "NORMAL", "STOR", "EXTRA STOR" };
  const char *layout_row_name(int i) { return i >= 0 && i < NLAYOUTROWS ? LAYOUT_NAMES[i] : ""; }
  void layout_row_value(int i, char *b, size_t n) {
      if (!i) {
-@@ -558,10 +559,7 @@ void layout_row_value(int i, char *b, size_t n) {
+@@ -558,18 +578,18 @@ void layout_row_value(int i, char *b, size_t n) {
      if (i == 10) { snprintf(b, n, "%s", ui_wave_name(g_set.wave)); return; }
      if (i == 11) { snprintf(b, n, "%s", BACKDROP_NAMES[g_set.backdrop]); return; }
      if (i == 12) {                     /* with what it does on this screen */
@@ -581,20 +1000,55 @@ index dc48b87..c01d0c3 100644
 +        snprintf(b,n,"%s",TEXT_SIZE_NAMES[g_set.text_size]);
          return;
      }
++    if(i==14){snprintf(b,n,"%s",g_set.skin==0 && g_set.palette==5?"NIGHT":g_set.skin==0 && g_set.palette==2?"DAY":"CUSTOM");return;}
++    if(i==15){snprintf(b,n,"%s",g_set.dj_lock?"ON":"OFF");return;}
      if (i == 13) { snprintf(b, n, "%s", g_set.lay_mirror ? "MIRRORED" : "SAME AS DECK A"); return; }
-@@ -570,6 +568,7 @@ void layout_row_value(int i, char *b, size_t n) {
+     i -= 4;
+     int v = i == 0 ? g_set.lay_stem_faders : i == 1 ? g_set.lay_eq : i == 2 ? g_set.lay_hints : g_set.lay_lanes;
      snprintf(b, n, "%s", v ? "SHOWN" : "HIDDEN");
  }
  void layout_row_change(int i, int dir) {
-+    if (!i) { ui_toast("Fickdecket Solo"); return; }
++    if (!i) { ui_toast("PHKNZ DJ pocket"); return; }
      if (!i) {
          Deck *b = &g_eng.deck[1];
          if (!layout_single_deck() && (b->playing || b->cue_preview || b->play_wait)) {
+@@ -613,6 +633,8 @@ void layout_row_change(int i, int dir) {
+     if (i == 10) { g_set.wave=(g_set.wave+dir+NWAVESETS)%NWAVESETS; ui_apply_look(); return; }
+     if (i == 11) { g_set.backdrop=(g_set.backdrop+dir+NBACKDROPS)%NBACKDROPS; ui_apply_look(); return; }
+     if (i == 12) { g_set.text_size = (g_set.text_size + dir + 3) % 3; g_ui.relayout = 1; return; }
++    if(i==14){g_set.palette=(!g_set.skin && g_set.palette==5)?2:5;g_set.skin=0;g_set.wave=1;ui_apply_look();return;}
++    if(i==15){g_set.dj_lock^=1;return;}
+     if (i == 13) { g_set.lay_mirror ^= 1; return; }
+     i -= 4;
+     int *v = i == 0 ? &g_set.lay_stem_faders : i == 1 ? &g_set.lay_eq : i == 2 ? &g_set.lay_hints : &g_set.lay_lanes;
 diff --git a/src/ui.c b/src/ui.c
-index a6fb6fa..314ddf5 100644
+index a6fb6fa..b0bb181 100644
 --- a/src/ui.c
 +++ b/src/ui.c
-@@ -2184,6 +2184,16 @@ static void layer_hints(int layer, char *l1, char *l2, size_t n) {
+@@ -107,8 +107,8 @@ static const Skin PAL[NPAL] = {
+       { C(255,170,40), C(80,200,180) }, C(40,160,150), C(255,170,40), C(255,245,225),
+       C(255,120,40), C(240,220,90), C(230,70,40), C(150,210,90), C(210,70,40), C(72,52,26), C(80,200,180) },
+     /* BOOTH: club-player look -- black chrome, 3-band blue / amber / white waveform */
+-    { C(0,0,0), C(18,18,20), C(52,52,56), C(255,255,255), C(172,172,178), C(92,92,98),
+-      { C(40,130,255), C(255,150,0) }, C(0,96,255), C(255,166,0), C(255,255,255),
++    { C(5,6,8), C(27,28,30), C(60,61,64), C(255,255,255), C(172,172,178), C(92,92,98),
++      { C(60,155,255), C(255,123,20) }, C(0,96,255), C(255,166,0), C(255,255,255),
+       C(255,140,0), C(255,205,0), C(255,0,0), C(0,220,90), C(255,60,60), C(44,44,50), C(0,200,255) },
+     /* SAKURA: light blush theme, plum text, hot pink / violet decks, raspberry-pink-lilac waveform */
+     { C(250,240,244), C(255,250,252), C(236,204,220), C(52,18,40), C(128,84,108), C(196,156,178),
+@@ -265,6 +265,11 @@ void ui_apply_look(void) {
+     DECKC[0] = s->deck[0]; DECKC[1] = s->deck[1]; W_LOW = s->wlow; W_MID = s->wmid; W_HIGH = s->whigh;
+     CUEC = s->cue; LOOPC = s->loop; BARC = s->bar; GOOD = s->good; MTC = s->mt; SELC = s->sel; HPFC = s->hpf;
+     STYLE = s->style;
++    if(!g_set.skin && (g_set.palette==5 || g_set.palette==2)){
++        LOOPC=g_set.palette==5?(Col){255,123,20,255}:(Col){173,65,0,255};
++        CUEC=g_set.palette==5?(Col){255,209,46,255}:(Col){135,98,0,255};
++        SELC=mixc(PANEL,LOOPC,.24f);
++    }
+     if (g_set.wave > 0) {
+         const WaveSet *w = &WAVES[g_set.wave];
+         W_LOW = wave_fit(w->low); W_MID = wave_fit(w->mid); W_HIGH = wave_fit(w->high);
+@@ -2184,6 +2189,16 @@ static void layer_hints(int layer, char *l1, char *l2, size_t n) {
  }
  
  static void deck_hints(int layer, char *l1, char *l2, size_t n) {
@@ -611,7 +1065,7 @@ index a6fb6fa..314ddf5 100644
      if (layer == LAYER_START || layer == LAYER_FN) { layer_hints(layer, l1, l2, n); return; }
      const int off = ACT_B_CUE - ACT_A_CUE, nd = (int)(sizeof HINT_DECK / sizeof HINT_DECK[0]);
      char it[96], ga[300] = "", gb[300] = "";
-@@ -2267,16 +2277,16 @@ static void draw_pane_hints(int y0, int browser) {
+@@ -2267,16 +2282,16 @@ static void draw_pane_hints(int y0, int browser) {
          }
      } else if (g_ui.settings && g_ui.sub == 1) {
          t1 = "@UP / @DOWN choose    @A assign a pad button    @X MIDI learn    @Y clear";
@@ -632,7 +1086,7 @@ index a6fb6fa..314ddf5 100644
      } else if (browser && g_bd.open == BD_KEYS) {
          if (g_ui.kb_hints) { t1 = "type    BACKSPACE delete"; t2 = "ENTER done    ESC cancel"; }
          else { t1 = "@DPAD move    @A type    @Y space    @X delete"; t2 = "@START done    @B cancel"; }
-@@ -2290,9 +2300,9 @@ static void draw_pane_hints(int y0, int browser) {
+@@ -2290,9 +2305,9 @@ static void draw_pane_hints(int y0, int browser) {
          t1 = "@SEL+  @L1 / @R1 tab    @UP / @DOWN sort    @LEFT / @RIGHT jump    @Y favorite";
          t2 = "@SEL+  @A menu    @L2 prepare    @B add to playlist    @X remove    @R2 export";
      } else if (browser) {
@@ -644,7 +1098,7 @@ index a6fb6fa..314ddf5 100644
             : "@X / @A play A / B    @L2 GRID EDITOR    @R2 SETTINGS    hold @SELECT more    @START close";
      } else if (g_ui.mixmode && !g_ui.select_held && !g_ui.start_held && !layout_single_deck()) {
          /* mixer mode: how to pick and set, and the button that ends it */
-@@ -2315,8 +2325,13 @@ static void draw_pane_hints(int y0, int browser) {
+@@ -2315,8 +2330,13 @@ static void draw_pane_hints(int y0, int browser) {
          deck_hints(g_ui.select_held ? LAYER_SELECT : g_ui.fn_held ? LAYER_FN : g_ui.start_held ? LAYER_START : LAYER_PLAIN, l1, l2, sizeof l1);
          t1 = t2 = NULL;
      }
@@ -658,7 +1112,7 @@ index a6fb6fa..314ddf5 100644
      cw[0] = text_w(F_SEMI, cfs, l1); cw[1] = text_w(F_SEMI, cfs, l2);
      ckey = key; cvalid = 1;
      }
-@@ -2741,7 +2756,7 @@ static void draw_browser(void) {
+@@ -2741,7 +2761,7 @@ static void draw_browser(void) {
      int numbered = v == VIEW_PL || v == VIEW_PREP;
      int first_num = !remote && g_lib.n && g_lib.e[0].kind == LIB_UP ? 1 : 0;
      /* big rows: Text size on a screen too short to scale */
@@ -667,7 +1121,7 @@ index a6fb6fa..314ddf5 100644
      int top, rh;
      Colm cols[NCO]; int nc = 0;
      if (table) {
-@@ -2761,7 +2776,7 @@ static void draw_browser(void) {
+@@ -2761,7 +2781,7 @@ static void draw_browser(void) {
              }
              if (c->sort != -1 && !remote) hit((int)c->x, 80, (int)c->wd + 10, 26, HIT_HDR, c->sort);
          }
@@ -676,7 +1130,7 @@ index a6fb6fa..314ddf5 100644
      int rows = (bot - top) / rh; if (rows < 1) rows = 1;
      g_brows[screen_index] = rows;
      if (g_ui.sel < 0) g_ui.sel = 0;
-@@ -2770,7 +2785,7 @@ static void draw_browser(void) {
+@@ -2770,7 +2790,7 @@ static void draw_browser(void) {
      if (g_ui.sel >= g_ui.scroll + rows) g_ui.scroll = g_ui.sel - rows + 1;
      if (g_ui.scroll > n - rows) g_ui.scroll = n - rows > 0 ? n - rows : 0;
      float s = rh / 50.f;
@@ -685,7 +1139,7 @@ index a6fb6fa..314ddf5 100644
      for (int r = 0; r < rows; r++) {
          int i = g_ui.scroll + r;
          if (i >= n) break;
-@@ -3145,11 +3160,9 @@ static void draw_mapping(void) {
+@@ -3145,11 +3165,9 @@ static void draw_mapping(void) {
      const char *md = mapping_midi_device();
      if (md) { snprintf(b, sizeof b, "MIDI: %s", md); text_r(F_SEMI, 15, SCREEN_W - 14, 12, GOOD, b); }
      else text_r(F_SEMI, 15, SCREEN_W - 14, 12, FAINT, "MIDI: none (plug a controller into the OTG port)");
@@ -700,7 +1154,7 @@ index a6fb6fa..314ddf5 100644
      const int top = 78, row_h = 42, hint_y = SCREEN_H - 44, bottom = hint_y - 20;
      int rows = (bottom - top) / row_h; if (rows > NACT) rows = NACT;
      list_window(g_ui.sub_sel, NACT, rows, &g_ui.sub_scroll);
-@@ -3165,14 +3178,14 @@ static void draw_mapping(void) {
+@@ -3165,14 +3183,14 @@ static void draw_mapping(void) {
          }
          int dk = action_deck(a);
          if (dk >= 0) { col(DECKC[dk]); fill(10, y + 9, 4, row_h - 21); }
@@ -718,7 +1172,7 @@ index a6fb6fa..314ddf5 100644
      }
      scrollbar(top, rows, row_h, NACT, g_ui.sub_scroll);
      snprintf(b, sizeof b, "%d / %d   \xC2\xB7   saved to data/%s   \xC2\xB7   SELECT + START always quits", g_ui.sub_sel + 1, NACT,map_single?"mapping-single.conf":"mapping.conf");
-@@ -3201,6 +3214,7 @@ static void draw_mapping(void) {
+@@ -3201,6 +3219,7 @@ static void draw_mapping(void) {
  }
  
  /* Settings > Gain & loudness: rows, then what each deck and the master are doing now */
@@ -726,7 +1180,7 @@ index a6fb6fa..314ddf5 100644
  static void draw_gain(void) {
      char b[300];
      backdrop();
-@@ -3208,6 +3222,7 @@ static void draw_gain(void) {
+@@ -3208,6 +3227,7 @@ static void draw_gain(void) {
      text(F_BOLD, 24, 14, 10, TEXT, "GAIN & LOUDNESS");
      const int top = 56, panel = 92;
      int avail = (SCREEN_H - 44 - 8 - panel - top) / NGAINROWS, row_h = avail > 40 ? 40 : avail < 26 ? 26 : avail;
@@ -734,7 +1188,7 @@ index a6fb6fa..314ddf5 100644
      int fs = row_h >= 34 ? 18 : 15;
      /* short screens: the rows scroll above the readout */
      int rows = (SCREEN_H - 44 - 8 - panel - top) / row_h; if (rows > NGAINROWS) rows = NGAINROWS;
-@@ -3218,6 +3233,7 @@ static void draw_gain(void) {
+@@ -3218,6 +3238,7 @@ static void draw_gain(void) {
          else { col(PANEL); fill(0, y + row_h - 2, SCREEN_W, 1); }
          if (i == 7 && r > 0) { col(LINE); fill(0, y - 1, SCREEN_W, 2); }  /* deck rows | master rows */
          int ty = y + (row_h - 2 - fs - 4) / 2;
@@ -742,7 +1196,16 @@ index a6fb6fa..314ddf5 100644
          text(F_SEMI, fs, 22, ty, sel ? TEXT : DIM, gain_row_name(i));
          gain_row_value(i, b, sizeof b);
          float vx = SCREEN_W - 50, mw = SCREEN_W - 50 - 330;
-@@ -3260,6 +3276,7 @@ static void draw_audio(void) {
+@@ -3244,7 +3265,7 @@ static void draw_gain(void) {
+ 
+ int audio_row_height(void) {
+     int avail=(SCREEN_H-44-8-100-56)/audio_row_count();
+-    return avail<36?36:avail>50?50:avail;
++    return avail<24?24:avail>50?50:avail;
+ }
+ static void draw_audio(void) {
+     char b[300];
+@@ -3260,6 +3281,7 @@ static void draw_audio(void) {
          int first=count==NAUDIO?3:count-2;
          if (i==first || i==first+1) { col(DECKC[i-first]); fill(10, y + 10, 4, row_h - 23); }
          int ty = y + (row_h - 3 - 24) / 2;
@@ -750,7 +1213,7 @@ index a6fb6fa..314ddf5 100644
          text(F_SEMI, 20, 22, ty, sel ? TEXT : DIM, audio_row_name(i));
          audio_row_value(i, b, sizeof b);
          float vx = SCREEN_W - 50;
-@@ -3321,12 +3338,38 @@ int settings_row_height(int n) {
+@@ -3321,12 +3343,38 @@ int settings_row_height(int n) {
      int h=SCREEN_H<560?40:50, available=(SCREEN_H-112)/n;
      return h<available?h:available;
  }
@@ -789,7 +1252,25 @@ index a6fb6fa..314ddf5 100644
      const int top = 56, row_h = settings_row_height(n);
      for (int i = 0; i < n; i++) {
          int y = top + i * row_h, sel = i == g_ui.sub_sel;
-@@ -3503,6 +3546,11 @@ static void draw_settings(void) {
+@@ -3386,6 +3434,8 @@ static void draw_layout_page(void) {
+  * One entry per line: 'H' heading, 'T' title line, 'L' library name, 'D' detail.
+  * Keep this list in step with THIRD_PARTY.md when a library is added. */
+ static const char *const CREDITS[] = {
++    "TPHKNZ DJ pocket  /  Phunkshunz AUDIO",
++    "DRespect to Kim Schultz for creating Decks4All.",
+     "Tdecks4all " OD2_VERSION,
+     "DTwo-deck DJ player for handhelds and computers",
+     "H",
+@@ -3481,7 +3531,7 @@ static void draw_settings(void) {
+     backdrop();
+     surface(0, 0, SCREEN_W, 50);
+     text(F_BOLD, 24, 14, 10, TEXT, "SETTINGS");
+-    text_r(F_SEMI, 15, SCREEN_W - 14, 16, DIM, "decks4all " OD2_VERSION);
++    text_r(F_SEMI, 15, SCREEN_W - 14, 16, LOOPC, "PHKNZ DJ pocket");
+     /* A scrolling list: the visible row count comes from the screen height,
+      * so other resolutions only change how many rows show at once. */
+     const int top = 56, row_h = 52, hint_y = SCREEN_H - 44, bottom = hint_y - 22;
+@@ -3503,6 +3553,11 @@ static void draw_settings(void) {
              col(DECKC[(i - SET_FX_AU) / 2]); fill(10, y + 10, 4, row_h - 23);
          }
          int ty = y + (row_h - 3 - 24) / 2;
@@ -801,7 +1282,7 @@ index a6fb6fa..314ddf5 100644
          text(F_SEMI, 20, 22, ty, sel ? TEXT : DIM, settings_name(i));
          settings_value(i, b, sizeof b);
          float vw = text_w(F_BOLD, 20, b);
-@@ -3530,6 +3578,12 @@ static void draw_settings(void) {
+@@ -3530,6 +3585,12 @@ static void draw_settings(void) {
          col(LINE); fill(SCREEN_W - 6, top, 4, th);
          col(DIM); fill(SCREEN_W - 6, by, 4, bh);
      }
@@ -814,7 +1295,7 @@ index a6fb6fa..314ddf5 100644
      snprintf(b, sizeof b, "%d / %d   \xC2\xB7   saved to data/settings.conf", g_ui.set_sel + 1, nsettings);
      text_c(F_SEMI, 13, SCREEN_W / 2, bottom + 3, FAINT, b);
      draw_hints(hint_y);
-@@ -3544,7 +3598,7 @@ static int counts[2], pointers[2];
+@@ -3544,20 +3605,24 @@ static int counts[2], pointers[2];
  #define pointer_action pointers[screen_index]
  #define player_keys hitboxes[screen_index]
  #define player_count counts[screen_index]
@@ -823,7 +1304,12 @@ index a6fb6fa..314ddf5 100644
  
  static void player_key(int x, int y, int w, int h, const char *title, const char *hint, Col accent, int act) {
      if (player_count >= 32) return;
-@@ -3556,8 +3610,12 @@ static void player_key(int x, int y, int w, int h, const char *title, const char
+     player_keys[player_count].rect = (SDL_Rect){x,y,w,h};
+     player_keys[player_count++].action = act;
+-    int held = mapping_action_held(act);
++    int held = mapping_action_held(act) || (act==ACT_A_LOOP && g_eng.deck[0].loop_on);
+     surface(x+2,y+2,w-4,h-4);
+     if (held) { Col pc = accent; pc.a = 210; col(pc); fill(x+3, y+3, w-6, h-7); }
      col(held ? TEXT : LINE); frame(x+2,y+2,w-4,h-4);
      col(accent); fill(x+3,y+h-6,w-6,3);
      int fs = h < 36 || w<76 ? 14 : h > 74 ? 23 : 19;
@@ -837,16 +1323,52 @@ index a6fb6fa..314ddf5 100644
  }
  
  /* The upper half of the single-deck MIXER tile is deliberately display-only.
-@@ -3856,17 +3914,18 @@ static void track_header(int side,int role,int height) {
+@@ -3826,14 +3891,13 @@ static void header_cover(int side,int x,int y,int n,const CoverArt *art) {
+ }
+ 
+ static void track_header(int side,int role,int height) {
+-    /* Each title gets a quarter of the header. The four transport controls
+-     * share the remaining half, including in paired play. */
+-    int x=side*SCREEN_W/4,end=(side+1)*SCREEN_W/4;
+-    int local=side==role, badge=height*2/5, square=height-12;
++    /* Reserve the right third for power, lock and beat phase. */
++    int x=0,end=SCREEN_W*68/100;
++    int local=side==role, badge=height, square=height-12;
+     const Deck *deck=remote_library_client()?&remote_decks[side]:local?&g_eng.deck[screen_index]:g_set.dual==1?&g_eng.deck[side]:NULL;
+     const Track *track=deck?deck->track:NULL;
+     const CoverArt *art=NULL;
+-    const char *title="No track",*artist="Open BROWSE";
++    const char *title="PHKNZ DJ pocket",*artist="START   /   BROWSE";
+     int key=-1, shift=0;
+     if (track) {
+         title=track->title; artist=track->artist;
+@@ -3854,19 +3918,34 @@ static void track_header(int side,int role,int height) {
+     }
+     Col dc=DECKC[side];
      col(local?dc:mixc(PANEL,dc,.15f)); fill(x,0,badge,height);
-     text_c(F_BOLD,20,x+badge/2,(height-20)/2,
+-    text_c(F_BOLD,20,x+badge/2,(height-20)/2,
++    text_c(F_BOLD,36,x+badge/2,(height-36)/2-3,
             local?(lum(dc)>.51f?BLACK_:WHITE_):dc,side?"B":"A");
 -    header_cover(side,x+badge+5,6,square,art);
 +    if (!g_set.text_size) header_cover(side,x+badge+5,6,square,art);
 +    else square=-5;
      int left=x+badge+square+11,width=end-left-5;
 -    text_fit(F_BOLD,height<52?17:20,left,height/2-22,width,TEXT,title);
-+    text_fit(F_BOLD,g_set.text_size?24:height<52?17:20,left,height/2-24,width,TEXT,title);
++    int fs=g_set.text_size?26:21;
++    int len=(int)ceilf(text_w(F_BOLD,fs,title));
++    if(len>width){
++        static const Track *last;
++        static Uint32 start;
++        if(last!=track){last=track;start=SDL_GetTicks();}
++        int distance=len-width;
++        int offset=(int)((SDL_GetTicks()-start)/32 % (distance+100))-50;
++        SDL_Rect area={left,0,width,height/2+4},old;
++        int clipped=SDL_RenderIsClipEnabled(R);
++        SDL_RenderGetClipRect(R,&old);
++        SDL_RenderSetClipRect(R,&area);
++        text(F_BOLD,fs,left-(offset<0?0:offset>distance?distance:offset),height/2-26,TEXT,title);
++        SDL_RenderSetClipRect(R,clipped?&old:NULL);
++    } else text(F_BOLD,fs,left,height/2-26,TEXT,title);
      if (track || art) {
          char short_key[12]="--";
          if (key>=0) key_short((key/12)*12+(key+shift+12)%12,short_key,sizeof short_key);
@@ -860,18 +1382,92 @@ index a6fb6fa..314ddf5 100644
      if (layout_single_multiplayer() && link_connected() && !link_external() && local!=link_master()) {
          player_keys[player_count].rect=(SDL_Rect){x,0,end-x,height};
          player_keys[player_count++].action=ACT_SYNC_MASTER;
-@@ -3914,10 +3973,12 @@ static void draw_player(void) {
+@@ -3874,6 +3953,39 @@ static void track_header(int side,int role,int height) {
+     col(local?dc:LINE); fill(x,height-2,end-x,2);
+ }
+ 
++static void pocket_status(const Deck *d,int w,int u){
++    static int pct=-1;
++    static Uint32 checked;
++    Uint32 now=SDL_GetTicks();
++    if(!checked || now-checked>=15000){
++        checked=now;
++        if(SDL_GetPowerInfo(NULL,&pct)==SDL_POWERSTATE_UNKNOWN) pct=-1;
++        if(pct<0){
++            const char *names[]={"battery","rk817-battery","rk818-battery","BAT0"};
++            for(int i=0;i<4;i++){
++                char path[128];snprintf(path,sizeof path,"/sys/class/power_supply/%s/capacity",names[i]);
++                FILE *f=fopen(path,"r");
++                if(!f)continue;
++                int v;int valid=fscanf(f,"%d",&v)==1 && v>=0 && v<=100;
++                fclose(f);if(valid){pct=v;break;}
++            }
++        }
++    }
++    int x=w*68/100,span=w-x;
++    char battery[16]="--%";
++    if(pct>=0)snprintf(battery,sizeof battery,"%d%%",pct);
++    int low=pct>=0 && pct<=15;
++    if(low){col((Col){189,24,31,255});fill(w-81,0,81,u);}
++    text_c(F_BOLD,28,w-41,(u-28)/2-2,low?WHITE_:TEXT,battery);
++    text_c(F_BOLD,18,x+(span-82)/2,1,g_set.dj_lock?LOOPC:DIM,g_set.dj_lock?"DJ LOCK":"UNLOCKED");
++    double beat=deck_beat_phase(d);
++    int active=d->playing && deck_has_grid(d)?((int)floor(beat)%4+4)%4:-1;
++    for(int i=0;i<4;i++){
++        col(i==active?mixc(LOOPC,WHITE_,.6f*(1-(beat-floor(beat)))):LINE);
++        int step=(span-90)/4;
++        fill(x+5+i*step,u-20,step-4,12);
++    }
++}
+ static void draw_player(void) {
+     int side=assigned_deck_b(), remote=remote_library_client();
+     Deck *d=remote?&remote_decks[side]:&g_eng.deck[screen_index];
+@@ -3891,36 +4003,35 @@ static void draw_player(void) {
+     player_count = 0;
+     draw_guide(2*u+28,guide_height(),!role);
+     surface(0,0,w,u);
+-    track_header(0,role,u);
+-    track_header(1,role,u);
++    track_header(role,role,u);
++    pocket_status(d,w,u);
+     if (t) {
+         fmt_time(remain,sizeof remain,deck_length(d)-g_disp[d->id],1);
+         if (deck_bpm(d)>0) snprintf(bpm,sizeof bpm,"%.2f",deck_bpm(d));
+     }
+-    const char *buttons[]={"MT","SYNC","PFL","BROWSE"};
+-    const int actions[]={ACT_A_KEYLOCK,ACT_A_SYNC,ACT_A_PFL,ACT_BROWSER};
+-    Col accents[]={d->keylock?dc:LINE,d->sync?dc:LINE,g_eng.pfl[d->id]?LOOPC:LINE,dc};
+-    for (int i=0;i<4;i++) {
+-        int x=w*(4+i)/8, end=w*(5+i)/8;
+-        player_key(x,0,end-x,u,buttons[i],NULL,accents[i],actions[i]);
+-    }
+     snprintf(b,sizeof b,"%+.2f%%",100*d->tempo);
+     const char *labels[] = {"REMAIN","QUANTIZE","PLAYER","TEMPO","BPM"};
+     char grid[12]="ON";
+     if (!g_eng.quantize) strcpy(grid,"OFF");
+     else if (g_set.quant_div>1) snprintf(grid,sizeof grid,"1/%d",g_set.quant_div);
+     const char *values[] = {remain,grid,d->reverse?"REV":d->slipping?"SLIP":d->vinyl?"VINYL":d->slip?"SLIP ON":d->playing?"PLAYING":d->play_wait?"WAIT":"READY",b,bpm};
+-    int centers[] = {9,29,47,66,89};
++    int centers[] = {10,29,47,65,87};
++    int ending=t && d->playing && !d->loop_on && !d->reverse && deck_length(d)>0 && deck_length(d)-g_disp[d->id]<=30;
      if (STYLE==STYLE_BEVEL || fabsf(lum(TEXT)-lum(BG))<.4f) surface(0,u,w,u);
      for (int i=0;i<5;i++) {
          int x=w*centers[i]/100;
 -        text_c(F_SEMI,14,x,u+2,DIM,labels[i]);
-+        text_c(F_SEMI,g_set.text_size?17:14,x,u+2,g_set.text_size?TEXT:DIM,labels[i]);
++        if(!i && ending){col((Col){184,24,35,255});fill(0,u,w/5,u);}
++        text_c(F_SEMI,g_set.text_size?17:14,x,u+1,!i && ending?WHITE_:TEXT,!i && ending?"END < 30s":labels[i]);
          Col c=i==1?LOOPC:i==2?dc:TEXT;
          if (fabsf(lum(c)-lum(PANEL))<.35f) c=mixc(c,TEXT,.65f);
 -        text_c(F_BOLD,22,x,u+19,c,values[i]);
 +        int fs=g_set.text_size?30:22;
-+        while(fs>17 && text_w(F_BOLD,fs,values[i])>w*(i==4?.15f:.17f)) fs--;
-+        text_c(F_BOLD,fs,x,u+19,c,values[i]);
++        if(!i && ending)c=WHITE_;
++        if(i==4){fs=u-17;c=LOOPC;}
++        while(fs>17 && text_w(F_BOLD,fs,values[i])>w*(i==4?.18f:.17f)) fs--;
++        text_c(F_BOLD,fs,x,u+(i==4?14:18),c,values[i]);
      }
      for (int i=0;i<10;i++) {
-         col(g_ui.vu[d->id]*10>i ? (i>7?BARC:GOOD) : LINE);
+-        col(g_ui.vu[d->id]*10>i ? (i>7?BARC:GOOD) : LINE);
++        col(g_ui.vu[d->id]*10>i ? (i>=9?(Col){255,51,54,255}:i>=7?(Col){255,211,45,255}:(Col){38,210,110,255}) : LINE);
+         fill(w-19,2*u-(i+1)*(u/10),13,u/10-1);
+     }
+     if (!g_ui.mixer_open || !mixer_visible()) draw_phase(2*u);
