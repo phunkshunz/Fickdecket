@@ -1,4 +1,4 @@
-# PHKNZ DJ MIXER · ArkOS · beta 1
+# PHKNZ DJ MIXER · ArkOS · beta 2
 
 Två spelare på samma konsol. Byggd för kvadratisk 720 × 720, Linux ARM64 med glibc 2.29 eller senare och PortMaster. Den exakta modellen och USB-stödet är ännu okända.
 
@@ -19,7 +19,7 @@ Anslut till konsolens USB-värdport med datakabel. Prova Factory Template 1. Öp
 | Från vänster | A1 | A2 | A3 | A4 | B1 | B2 | B3 | B4 |
 |---|---|---|---|---|---|---|---|---|
 | Övre | Gain | High | Mid | Low | Low | Mid | High | Gain |
-| Nedre | Track | Loop | Filter | Vol | Vol | Filter | Loop | Track |
+| Nedre | Track | Loop | Ledig | Vol | Vol | Ledig | Loop | Track |
 | Pads | Play | Loop | Sync | Kill low | Kill low | Sync | Loop | Play |
 
 TRACK rullar snabbare längre från mitten. Centrera för att stanna. Vänster/höger laddar A/B från listan. En spelande kanal är spärrad för laddning. Upp/ned växlar hörlurslyssning A/B. LOOP går från 1/8 till 32 slag med 4 i mitten. Vid PICKUP vrider du mot visat värde tills ratten tar över. Sänk först volymen på förstärkaren.
