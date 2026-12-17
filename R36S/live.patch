@@ -1,0 +1,192 @@
+diff --git a/port/decks4all.sh b/port/decks4all.sh
+index 7e43173..0db1b0b 100755
+--- a/port/decks4all.sh
++++ b/port/decks4all.sh
+@@ -15,9 +15,9 @@ DEVICE_ARCH="${DEVICE_ARCH:-aarch64}"
+ type pm_platform_helper >/dev/null 2>&1 || pm_platform_helper() { :; }
+ type pm_finish >/dev/null 2>&1 || pm_finish() { :; }
+ 
+-GAMEDIR="/$directory/ports/decks4all"
++GAMEDIR="/$directory/ports/FickdecketLive"
+ BINARY="decks4all.${DEVICE_ARCH}"
+-cd "$GAMEDIR"
++cd "$GAMEDIR" || exit 1
+ > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+ echo "== decks4all launcher == $(date)  uptime $(cut -d. -f1 /proc/uptime)s"
+ echo "CFW=${CFW_NAME} ${CFW_VERSION} device=${DEVICE_NAME} panel=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+@@ -33,19 +33,10 @@ done
+ 
+ export OD2_MUSIC="${OD2_MUSIC:-/$directory/music}"
+ export OD2_DATA="$GAMEDIR/data"
+-# Coming from the old "OpenDeck 2 Tracks" port: take over its settings,
+-# mapping and analysis cache (copied once; the old folder is left alone).
+-OLDDATA="/$directory/ports/opendeck-2tracks/data"
+-if [ ! -d "$OD2_DATA" ] && [ -d "$OLDDATA" ]; then
+-  echo "[launcher] copying settings and analysis from $OLDDATA"
+-  cp -r "$OLDDATA" "$OD2_DATA"
+-fi
+ mkdir -p "$OD2_DATA"
+ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+ 
+ $ESUDO chmod +x "$GAMEDIR/$BINARY"
+-# gptokeyb only as the Select+Start kill switch; every key is unassigned.
+-[ -n "$GPTOKEYB2" ] && $GPTOKEYB2 "$BINARY" -c "$GAMEDIR/decks4all.gptk" > /dev/null 2>&1 &
+ pm_platform_helper "$GAMEDIR/$BINARY"
+ 
+ ./"$BINARY" &
+diff --git a/src/main.c b/src/main.c
+index c663fb1..d8cfbd8 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -1264,7 +1264,21 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
+     return 0;
+ }
+ 
++/* Fickdecket R36S: fail closed on interrupted holds. */
++static int live_exit, live_fn, live_count;
++static Uint32 exit_at, fn_at;
+ static void press(int b) {
++    if (b == B_SELECT || b == B_START) {
++        if (g_held[b]) return;
++        if (g_held[b == B_SELECT ? B_START : B_SELECT]) {
++            g_held[b] = g_ui.pad_held[b] = 1;
++            g_down_at[b] = g_repeat_at[b] = exit_at = SDL_GetTicks();
++            g_start_armed = g_start_map = 0;
++            g_start_used = live_exit = 1;
++            live_count = 0;
++            return;
++        }
++    } else live_exit = 0;
+     Deck *A = &g_eng.deck[0], *B = &g_eng.deck[1];
+     g_last_input = now_seconds();
+     g_held[b] = 1; g_ui.pad_held[b] = 1; g_down_at[b] = g_repeat_at[b] = SDL_GetTicks();
+@@ -1275,7 +1289,6 @@ static void press(int b) {
+      * releasing START cannot accidentally dispatch its plain BROWSE action. */
+     if (b != B_START && b != B_SELECT && g_held[B_START] && g_start_armed) g_start_used = 1;
+     if (b == B_SELECT) { if (!g_ui.settings && !g_ed.open && !g_ui.browser) select_gestures(); return; }
+-    if (g_held[B_SELECT] && b == B_START) { if (g_ui.settings) settings_save(); g_quit = 1; return; }
+     if (g_ui.settings) { settings_press(b); return; }
+     if (g_ed.open) {
+         /* Grid Editor uses the same tap/hold START gesture as the deck. Do not
+@@ -1301,18 +1314,26 @@ static void press(int b) {
+     /* the deck screen: whatever the mapping says (the default is the original layout) */
+     if (b == B_START && !g_held[B_SELECT] && !g_fn_held) { g_start_armed = 1; g_start_used = 0; return; }
+     int layer = g_held[B_SELECT] ? LAYER_SELECT : g_fn_held ? LAYER_FN : g_held[B_START] && g_start_armed ? LAYER_START : LAYER_PLAIN;
++    /* R36S double deck: each shoulder pair sets its own manual loop. */
++    if (layer == LAYER_START && g_set.single == 0 &&
++        (b == B_L1 || b == B_L2 || b == B_R1 || b == B_R2)) {
++        deck_perform((b == B_L1 || b == B_L2) ? A : B,
++                     (b == B_L1 || b == B_R1) ? ACT_LOOP_IN : ACT_LOOP_OUT, 1);
++        return;
++    }
+     if (layer == LAYER_PLAIN && mixmode_press(b)) return;
+     mapping_pad_press(b, layer);
+     (void)A; (void)B;
+ }
+ 
+ static void release(int b) {
++    live_exit = 0;
+     g_last_input = now_seconds();
+     g_held[b] = 0; g_ui.pad_held[b] = 0;
+     if (g_hc_btn[b]) { g_hc_btn[b] = 0; return; }
+     if (g_ed.open && b != B_START && g_editor_hot_pending[b]) {
+         if (remote_library_client()) link_remote_command(
+-            SDL_GetTicks()-g_down_at[b]>=650 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
++            SDL_GetTicks()-g_down_at[b]>=4000 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
+             (float)g_editor_hot_slot[b]);
+         else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
+         g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
+@@ -1352,7 +1373,9 @@ static int g_fn_src;
+ static void fn_source(int src, int down) {
+     int was = g_fn_held;
+     g_fn_src = down ? g_fn_src | src : g_fn_src & ~src;
+-    g_fn_held = g_ui.fn_held = g_fn_src != 0;
++    if (!g_fn_src) live_fn = 0;
++    else if (!live_fn) { live_fn = 1; fn_at = SDL_GetTicks(); }
++    g_fn_held = g_ui.fn_held = live_fn == 1 && SDL_GetTicks()-fn_at >= 4000u;
+     if (g_fn_held == was) return;
+     g_last_input = now_seconds();
+     if (g_fn_held && g_held[B_START] && g_start_armed) g_start_used = 1;   /* START + FN is not a START tap */
+@@ -1520,7 +1543,7 @@ static void continuous(float dt) {
+     }
+     if (g_ed.open && !g_ui.settings) {
+         for (int b = 0; b < B_COUNT && !remote_library_client(); b++) {
+-            if (g_editor_hot_pending[b] && g_held[b] && !g_editor_hot_deleted[b] && now - g_down_at[b] >= 650) {
++            if (g_editor_hot_pending[b] && g_held[b] && !g_editor_hot_deleted[b] && now - g_down_at[b] >= 4000) {
+                 if (g_ed.cues.mask & (1u << g_editor_hot_slot[b])) {
+                     editor_hotcue_delete(g_editor_hot_slot[b]);
+                     g_editor_hot_deleted[b] = 1;
+@@ -1580,7 +1603,7 @@ static void continuous(float dt) {
+     int deck_screen = !g_ui.settings && !g_ed.open && !g_ui.browser;
+     for (int k = 0; k < 2; k++) g_ui.hc_bank[k] = deck_screen && !g_held[B_SELECT] ? hc_bank(k) : -1;
+     for (int b = 0; b < B_COUNT; b++)                  /* hot cue button held 1 s: clear it */
+-        if (g_hc_btn[b] && !g_hc_done[b] && g_held[b] && now - g_down_at[b] >= 1000) {
++        if (g_hc_btn[b] && !g_hc_done[b] && g_held[b] && now - g_down_at[b] >= 4000) {
+             int v = g_hc_btn[b] - 1;
+             deck_hotcue_clear(&g_eng.deck[v / NHOTCUES], v % NHOTCUES);
+             g_hc_done[b] = 1;
+@@ -2269,7 +2292,7 @@ int main(int argc, char **argv) {
+     library_setup();
+     library_open(g_music, g_cache, g_eng.rate);
+ 
+-    int pw = 720, ph = 720;                         /* physical screen (handheld) / window (desktop) */
++    int pw = 640, ph = 480;                         /* physical screen (handheld) / window (desktop) */
+     SDL_DisplayMode dm;
+     int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
+                   && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
+@@ -2331,7 +2354,8 @@ int main(int argc, char **argv) {
+         SDL_Event e;
+         while (SDL_PollEvent(&e)) {
+             switch (e.type) {
+-            case SDL_QUIT: g_quit = 1; break;
++            case SDL_QUIT: ui_toast("Hold SELECT + START for 5s"); break;
++            case SDL_JOYDEVICEREMOVED: live_exit = 0; live_fn = -1; break;
+             case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
+                 if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
+                     (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
+@@ -2359,7 +2383,7 @@ int main(int argc, char **argv) {
+                 break;
+ #endif
+             case SDL_WINDOWEVENT:
+-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) wave_cancel();
++                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { live_exit = 0; live_fn = -1; wave_cancel(); }
+                 if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
+                     wave_cancel();
+                     desktop_resize(win, r, e.window.data1, e.window.data2);
+@@ -2443,7 +2467,7 @@ int main(int argc, char **argv) {
+                     pad_guide_check();
+                 }
+                 break;
+-            case SDL_CONTROLLERDEVICEREMOVED:
++            case SDL_CONTROLLERDEVICEREMOVED: live_exit = 0; live_fn = -1;
+                 if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
+                     SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
+                     pad_guide_check();
+@@ -2581,7 +2605,7 @@ int main(int argc, char **argv) {
+                 case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
+                 case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
+                 case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
+-                case SDLK_ESCAPE: g_quit = 1; break;
++                case SDLK_ESCAPE: /* blocked in live build */ break;
+                 case SDLK_F11:                         /* desktop: fullscreen on / off */
+                     if (g_desktop && e.type == SDL_KEYDOWN)
+                         SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+@@ -2600,6 +2624,18 @@ int main(int argc, char **argv) {
+         float dt = (float)(now - last); last = now;
+         if (dt > 0.1f) dt = 0.1f;
+         { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }
++        fn_source(0,0);
++        if (live_exit && g_held[B_START] && g_held[B_SELECT]) {
++            Uint32 ms = SDL_GetTicks() - exit_at;
++            if (ms >= 5000u) {
++                live_exit = 0;
++                if (g_ui.settings) settings_save();
++                g_quit = 1;
++            } else if (live_count != 5-(int)(ms/1000)) {
++                live_count = 5-(int)(ms/1000);
++                ui_toast("EXIT %ds - release to cancel",live_count);
++            }
++        }
+         continuous(dt);
+         link_tick(now);
+         service_remote_library_request();
