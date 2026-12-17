@@ -42,3 +42,10 @@ Packa upp båda objekten direkt i ports. Byt ut startskriptet och programfilerna
 Om starten misslyckas, se FickdecketSolo/log.txt eller ports/FickdecketSolo-error.txt. Vid saknad logg, kontrollera först att skriptet syns i Ports och ligger bredvid programmappen. Loggen visar versionsnummer, ljud, skärm och avslutskod. SDL2 2.28.5 medföljer som reserv. Vid behov kan du lägga en enda rad i FickdecketSolo/pad.conf med SOLO_SDL=bundled för att tvinga reservbiblioteket eller SOLO_SDL=system för att testa systembiblioteket. Radera raden för automatisk kontroll. OD2_PAD_DEBUG=1 visar knappkoder.
 
 Paketet använder SDL2 från projektets cross/lib med borttagen felsökningsinformation. Vid eget bygge kopieras libSDL2-2.0.so.0 till FickdecketSolo/libs med LICENSE-SDL2.txt från cross.
+## Revision 3 • större text
+
+[Ladda ner Fickdecket Solo för R36S](https://raw.githubusercontent.com/phunkshunz/Fickdecket/r36s-live/R36S/Solo/FickdecketSolo.zip) · [Knappguide i PDF](Fickdecket-Solo.pdf)
+
+För uppdatering räcker det att byta ut FickdecketSolo/decks4all.aarch64 på båda korten. Behåll mappen data och pad.conf. Starta om programmet. Välj START → R2 → Layout → Text size. Från översta raden i Layout når du Text size med två tryck uppåt. Välj NORMAL, STOR eller EXTRA STOR med vänster/höger. B sparar valet. Extra stor används första gången med denna revision. Bildytorna är 800 × 600, 720 × 540 och 640 × 480, alla visas på 640 × 480. I de större lägena har låtnamnen fått omslagens plats. Knappmappningen är oförändrad.
+
+PDF-sida 3 är ett förslag, gemensam ljudingångsmix och vidarebefordran av MIDI ingår inte. MIDI Learn finns via R2 → Button & MIDI mapping → välj funktion → X. B sparar.

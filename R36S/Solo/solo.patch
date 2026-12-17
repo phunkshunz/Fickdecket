@@ -1,12 +1,12 @@
 diff --git a/port/decks4all.sh b/port/decks4all.sh
-index 7e43173..c2eab23 100755
+index 7e43173..0939152 100755
 --- a/port/decks4all.sh
 +++ b/port/decks4all.sh
 @@ -1,58 +1,69 @@
  #!/bin/bash
 -# PORTMASTER: decks4all.zip, decks4all.sh
 -# decks4all -- two-deck DJ player for 720x720 handhelds.
-+# Fickdecket Solo R36S rev 2
++# Fickdecket Solo R36S rev 3
 +solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 +solo_dir="$solo_root/FickdecketSolo"
 +if [ ! -d "$solo_dir" ]; then
@@ -14,7 +14,7 @@ index 7e43173..c2eab23 100755
 +    exit 1
 +fi
 +exec >"$solo_dir/log.txt" 2>&1 || exit 1
-+echo "Fickdecket Solo R36S rev 2 | $(date) | $(uname -m)"
++echo "Fickdecket Solo R36S rev 3 | $(date) | $(uname -m)"
 +echo "Location: $solo_dir"
 +getconf GNU_LIBC_VERSION || true
 +solo_bin="$solo_dir/decks4all.aarch64"
@@ -126,7 +126,7 @@ index 7e43173..c2eab23 100755
 +if type pm_finish >/dev/null 2>&1; then pm_finish; fi
 +exit "$status"
 diff --git a/port/decks4all/port.json b/port/decks4all/port.json
-index 825991b..9c1530d 100644
+index 825991b..668ade6 100644
 --- a/port/decks4all/port.json
 +++ b/port/decks4all/port.json
 @@ -1,28 +1,26 @@
@@ -165,7 +165,7 @@ index 825991b..9c1530d 100644
 -}
 \ No newline at end of file
 +  "attr": {
-+    "title": "Fickdecket Solo R36S rev 2",
++    "title": "Fickdecket Solo R36S rev 3",
 +    "porter": [
 +      "local"
 +    ],
@@ -214,7 +214,7 @@ index 16e5040..2ab9790 100644
      if ((g_set.single==3 || g_set.single==4) && (i==2 || i==5 || i==7)) {
          ui_toast("Double Deck Host uses library sharing and host audio"); return;
 diff --git a/src/main.c b/src/main.c
-index c663fb1..403749f 100644
+index c663fb1..072a7e2 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -798,9 +798,9 @@ static void browser_press(int b) {
@@ -392,19 +392,29 @@ index c663fb1..403749f 100644
  
  /* ---- offline test mode ----------------------------------------------------
   * OD2_TEST=1 OD2_LOAD_A=file OD2_LOAD_B=file OD2_SECONDS=20
-@@ -2240,7 +2315,10 @@ int main(int argc, char **argv) {
+@@ -1693,6 +1768,9 @@ static int g_phys_w = 720, g_phys_h = 720;          /* the size screen_pick() wa
+ static void layout_size(int w, int h, int text, double *pw, double *ph) {
+     /* Keep the shared layout bounded on desktop and handheld alike. */
+     double lh = h < 400 ? 480 : h < 600 ? 600 : (h > 900 ? 720 : h), lw = w * lh / h;   /* 480x320 -> 720x480 (compact) */
++    if (w==640 && h==480 && text) {
++        lh=text==2?480:540; lw=lh*4/3;
++    }
+     if (text > 0 && lh > 600) { double t = text >= 2 ? 600 : (lh + 600) / 2; lw = lw * t / lh; lh = t; }
+     if (lw < 640) { lh = lh * 640 / lw; lw = 640; }
+     if (lw > 1920) { lh = lh * 1920 / lw; lw = 1920; }
+@@ -2240,7 +2318,10 @@ int main(int argc, char **argv) {
      }
      od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
      g_start = now_seconds();
 -    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 +    SDL_version sv; SDL_GetVersion(&sv);
-+    od2_log("SDL %u.%u.%u, Solo R36S rev 2", sv.major,sv.minor,sv.patch);
++    od2_log("SDL %u.%u.%u, Solo R36S rev 3", sv.major,sv.minor,sv.patch);
 +    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 +    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
      SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
      SDL_SetHint(SDL_HINT_VIDEO_DOUBLE_BUFFER, "1");
      /* Pad: on ROCKNIX the launcher passes the firmware's own button map
-@@ -2269,7 +2347,7 @@ int main(int argc, char **argv) {
+@@ -2269,7 +2350,7 @@ int main(int argc, char **argv) {
      library_setup();
      library_open(g_music, g_cache, g_eng.rate);
  
@@ -413,7 +423,7 @@ index c663fb1..403749f 100644
      SDL_DisplayMode dm;
      int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
                    && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
-@@ -2331,7 +2409,16 @@ int main(int argc, char **argv) {
+@@ -2331,7 +2412,16 @@ int main(int argc, char **argv) {
          SDL_Event e;
          while (SDL_PollEvent(&e)) {
              switch (e.type) {
@@ -431,7 +441,7 @@ index c663fb1..403749f 100644
              case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
                  if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
                      (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
-@@ -2359,7 +2446,7 @@ int main(int argc, char **argv) {
+@@ -2359,7 +2449,7 @@ int main(int argc, char **argv) {
                  break;
  #endif
              case SDL_WINDOWEVENT:
@@ -440,7 +450,7 @@ index c663fb1..403749f 100644
                  if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
                      wave_cancel();
                      desktop_resize(win, r, e.window.data1, e.window.data2);
-@@ -2428,8 +2515,8 @@ int main(int argc, char **argv) {
+@@ -2428,8 +2518,8 @@ int main(int argc, char **argv) {
                  break;
              }
              case SDL_CONTROLLERAXISMOTION: {           /* analog triggers act as L2 / R2 */
@@ -451,7 +461,7 @@ index c663fb1..403749f 100644
                  int k = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : -1;
                  if (k < 0) break;
                  int on = tr[k] ? e.caxis.value > 8000 : e.caxis.value > 16000;
-@@ -2445,7 +2532,7 @@ int main(int argc, char **argv) {
+@@ -2445,7 +2535,7 @@ int main(int argc, char **argv) {
                  break;
              case SDL_CONTROLLERDEVICEREMOVED:
                  if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
@@ -460,7 +470,7 @@ index c663fb1..403749f 100644
                      pad_guide_check();
                  }
                  break;
-@@ -2581,7 +2668,7 @@ int main(int argc, char **argv) {
+@@ -2581,7 +2671,7 @@ int main(int argc, char **argv) {
                  case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
                  case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
                  case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
@@ -469,7 +479,7 @@ index c663fb1..403749f 100644
                  case SDLK_F11:                         /* desktop: fullscreen on / off */
                      if (g_desktop && e.type == SDL_KEYDOWN)
                          SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-@@ -2600,6 +2687,19 @@ int main(int argc, char **argv) {
+@@ -2600,6 +2690,19 @@ int main(int argc, char **argv) {
          float dt = (float)(now - last); last = now;
          if (dt > 0.1f) dt = 0.1f;
          { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }
@@ -522,10 +532,57 @@ index e0b360b..44453f9 100644
          h[B_L3] = ACT_SLIP; h[B_R3] = ACT_VINYL;
          memset(g_midi_map, 0, sizeof g_midi_map);
 diff --git a/src/settings.c b/src/settings.c
-index dc48b87..a447b63 100644
+index dc48b87..c01d0c3 100644
 --- a/src/settings.c
 +++ b/src/settings.c
-@@ -570,6 +570,7 @@ void layout_row_value(int i, char *b, size_t n) {
+@@ -205,6 +205,7 @@ void settings_change(int i, int dir) {
+ 
+ void settings_load(const char *data_dir) {
+     snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
++    g_set.text_size=2;
+     g_set.bcols = BC_DEFAULT;
+     const char *e = getenv("OD2_FPS");
+     if (e && *e) g_set.fps = atoi(e) >= 45 ? 60 : 30;
+@@ -290,7 +291,7 @@ void settings_load(const char *data_dir) {
+             else if (!strcmp(k, "layout_eq")) g_set.lay_eq = v != 0;
+             else if (!strcmp(k, "layout_hint_lines")) g_set.lay_hints = v != 0;
+             else if (!strcmp(k, "layout_stem_lanes")) g_set.lay_lanes = v != 0;
+-            else if (!strcmp(k, "text_size")) g_set.text_size = clampi(v, 0, 2);
++            else if (!strcmp(k, "solo_text_size")) g_set.text_size = clampi(v, 0, 2);
+             else if (!strcmp(k, "layout_mirror_strip")) g_set.lay_mirror = v != 0;
+             /* Big resolution mode was removed. Ignore its old keys so older
+              * settings files remain readable without reviving the feature. */
+@@ -339,7 +340,7 @@ void settings_save(void) {
+             g_set.single, g_set.hide_mixer, (int)(2*g_set.jump_beats));
+     fprintf(f, "layout_stem_faders = %d\nlayout_eq = %d\nlayout_hint_lines = %d\nlayout_stem_lanes = %d\n",
+             g_set.lay_stem_faders, g_set.lay_eq, g_set.lay_hints, g_set.lay_lanes);
+-    fprintf(f, "text_size = %d\n", g_set.text_size);
++    fprintf(f, "solo_text_size = %d\n", g_set.text_size);
+     fprintf(f, "layout_mirror_strip = %d\n", g_set.lay_mirror);
+     fprintf(f, "dual_view = %d\n", g_set.dual_view);
+     fprintf(f,"pair_swap = %d\ndeck_a_dev = %s\ndeck_b_dev = %s\nquad_dev = %s\n",
+@@ -542,7 +543,7 @@ static const char *LAYOUT_NAMES[NLAYOUTROWS] = {
+     "Text size",
+     "Deck B's EQ / stem fader order",
+ };
+-static const char *TEXT_SIZE_NAMES[] = { "NORMAL", "LARGE", "LARGEST" };
++static const char *TEXT_SIZE_NAMES[] = { "NORMAL", "STOR", "EXTRA STOR" };
+ const char *layout_row_name(int i) { return i >= 0 && i < NLAYOUTROWS ? LAYOUT_NAMES[i] : ""; }
+ void layout_row_value(int i, char *b, size_t n) {
+     if (!i) {
+@@ -558,10 +559,7 @@ void layout_row_value(int i, char *b, size_t n) {
+     if (i == 10) { snprintf(b, n, "%s", ui_wave_name(g_set.wave)); return; }
+     if (i == 11) { snprintf(b, n, "%s", BACKDROP_NAMES[g_set.backdrop]); return; }
+     if (i == 12) {                     /* with what it does on this screen */
+-        int pct = screen_text_pct(g_set.text_size);
+-        if (!g_set.text_size) snprintf(b, n, "%s", TEXT_SIZE_NAMES[0]);
+-        else if (pct > 100) snprintf(b, n, "%s  (+%d %%)", TEXT_SIZE_NAMES[g_set.text_size], pct - 100);
+-        else snprintf(b, n, "%s  (bigger browser rows)", TEXT_SIZE_NAMES[g_set.text_size]);
++        snprintf(b,n,"%s",TEXT_SIZE_NAMES[g_set.text_size]);
+         return;
+     }
+     if (i == 13) { snprintf(b, n, "%s", g_set.lay_mirror ? "MIRRORED" : "SAME AS DECK A"); return; }
+@@ -570,6 +568,7 @@ void layout_row_value(int i, char *b, size_t n) {
      snprintf(b, n, "%s", v ? "SHOWN" : "HIDDEN");
  }
  void layout_row_change(int i, int dir) {
@@ -534,7 +591,7 @@ index dc48b87..a447b63 100644
          Deck *b = &g_eng.deck[1];
          if (!layout_single_deck() && (b->playing || b->cue_preview || b->play_wait)) {
 diff --git a/src/ui.c b/src/ui.c
-index a6fb6fa..26cf6a3 100644
+index a6fb6fa..314ddf5 100644
 --- a/src/ui.c
 +++ b/src/ui.c
 @@ -2184,6 +2184,16 @@ static void layer_hints(int layer, char *l1, char *l2, size_t n) {
@@ -587,3 +644,234 @@ index a6fb6fa..26cf6a3 100644
             : "@X / @A play A / B    @L2 GRID EDITOR    @R2 SETTINGS    hold @SELECT more    @START close";
      } else if (g_ui.mixmode && !g_ui.select_held && !g_ui.start_held && !layout_single_deck()) {
          /* mixer mode: how to pick and set, and the button that ends it */
+@@ -2315,8 +2325,13 @@ static void draw_pane_hints(int y0, int browser) {
+         deck_hints(g_ui.select_held ? LAYER_SELECT : g_ui.fn_held ? LAYER_FN : g_ui.start_held ? LAYER_START : LAYER_PLAIN, l1, l2, sizeof l1);
+         t1 = t2 = NULL;
+     }
++    if (browser && g_set.text_size && !g_ui.settings && !g_ed.open && !g_ui.select_held && !g_bd.open && g_bd.move<0) {
++        t1="@UP @DOWN choose    @L1 @R1 page    @A load    @B back";
++        t2="@L2 grid editor    @R2 settings    @START close";
++    }
+     if (t1) { hint_expand(t1, l1, sizeof l1); hint_expand(t2, l2, sizeof l2); }
+     cfs = text_w(F_SEMI, 15, l1) > SCREEN_W - 8 || text_w(F_SEMI, 15, l2) > SCREEN_W - 8 ? 13 : 15;
++    if(g_set.text_size && text_w(F_SEMI,20,l1)<SCREEN_W-10 && text_w(F_SEMI,20,l2)<SCREEN_W-10)cfs=20;
+     cw[0] = text_w(F_SEMI, cfs, l1); cw[1] = text_w(F_SEMI, cfs, l2);
+     ckey = key; cvalid = 1;
+     }
+@@ -2741,7 +2756,7 @@ static void draw_browser(void) {
+     int numbered = v == VIEW_PL || v == VIEW_PREP;
+     int first_num = !remote && g_lib.n && g_lib.e[0].kind == LIB_UP ? 1 : 0;
+     /* big rows: Text size on a screen too short to scale */
+-    int big = g_touch ? 2 : !table && g_set.text_size > 0 && screen_text_pct(g_set.text_size) <= 100 ? g_set.text_size : 0;
++    int big = g_touch ? 2 : !table && g_set.text_size > 0 ? g_set.text_size : 0;
+     int top, rh;
+     Colm cols[NCO]; int nc = 0;
+     if (table) {
+@@ -2761,7 +2776,7 @@ static void draw_browser(void) {
+             }
+             if (c->sort != -1 && !remote) hit((int)c->x, 80, (int)c->wd + 10, 26, HIT_HDR, c->sort);
+         }
+-    } else { top = 80; rh = big == 2 ? 64 : big == 1 ? 58 : 50; }
++    } else { top = 80; rh = big == 2 ? 72 : big == 1 ? 58 : 50; }
+     int rows = (bot - top) / rh; if (rows < 1) rows = 1;
+     g_brows[screen_index] = rows;
+     if (g_ui.sel < 0) g_ui.sel = 0;
+@@ -2770,7 +2785,7 @@ static void draw_browser(void) {
+     if (g_ui.sel >= g_ui.scroll + rows) g_ui.scroll = g_ui.sel - rows + 1;
+     if (g_ui.scroll > n - rows) g_ui.scroll = n - rows > 0 ? n - rows : 0;
+     float s = rh / 50.f;
+-    int f1 = big ? 24 : 20, f2 = big == 2 ? 17 : 15, fb = big == 2 ? 30 : 24;
++    int f1 = big==2 ? 30 : big ? 24 : 20, f2 = big == 2 ? 20 : big ? 17 : 15, fb = big == 2 ? 30 : 24;
+     for (int r = 0; r < rows; r++) {
+         int i = g_ui.scroll + r;
+         if (i >= n) break;
+@@ -3145,11 +3160,9 @@ static void draw_mapping(void) {
+     const char *md = mapping_midi_device();
+     if (md) { snprintf(b, sizeof b, "MIDI: %s", md); text_r(F_SEMI, 15, SCREEN_W - 14, 12, GOOD, b); }
+     else text_r(F_SEMI, 15, SCREEN_W - 14, 12, FAINT, "MIDI: none (plug a controller into the OTG port)");
+-    text(F_BOLD, 16, 22, 46, map_single ? DIM : DECKC[0], "DOUBLE DECK");
+-    text(F_BOLD, 16, 124, 46, map_single ? DECKC[0] : DIM, "SINGLE DECK");
+-    text(F_SEMI, 14, 222, 47, DIM, "LEFT / RIGHT");
+-    text_r(F_SEMI, 13, SCREEN_W - 200, 50, FAINT, "PAD BUTTON");
+-    text_r(F_SEMI, 13, SCREEN_W - 20, 50, FAINT, "MIDI");
++    text(F_BOLD,20,20,44,TEXT,"SOLO");
++    text_r(F_SEMI,17,SCREEN_W-190,46,TEXT,"BUTTON");
++    text_r(F_SEMI,17,SCREEN_W-20,46,TEXT,"MIDI");
+     const int top = 78, row_h = 42, hint_y = SCREEN_H - 44, bottom = hint_y - 20;
+     int rows = (bottom - top) / row_h; if (rows > NACT) rows = NACT;
+     list_window(g_ui.sub_sel, NACT, rows, &g_ui.sub_scroll);
+@@ -3165,14 +3178,14 @@ static void draw_mapping(void) {
+         }
+         int dk = action_deck(a);
+         if (dk >= 0) { col(DECKC[dk]); fill(10, y + 9, 4, row_h - 21); }
+-        text_fit(F_SEMI, 17, 22, ty, SCREEN_W - 390, sel ? TEXT : DIM, action_name(a));
++        text_fit(F_BOLD, g_set.text_size?24:17, 22, ty-2, SCREEN_W - 336, TEXT, action_name(a));
+         int l, bt;
+         if (action_continuous(a)) snprintf(pb, sizeof pb, "MIDI only");
+         else if (mapping_pad_of(a, &l, &bt)) snprintf(pb, sizeof pb, "%s%s", LAYER_PREFIX[l], BNAME[bt]);
+         else snprintf(pb, sizeof pb, "--");
+-        text_r(F_BOLD, 17, SCREEN_W - 200, ty, action_continuous(a) ? FAINT : sel ? DECKC[dk >= 0 ? dk : 0] : TEXT, pb);
++        text_fit(F_BOLD, 20, SCREEN_W-304,ty,134,TEXT,pb);
+         midi_bind_text(&g_midi_map[a], mb, sizeof mb);
+-        text_r(F_SEMI, 15, SCREEN_W - 20, ty + 1, g_midi_map[a].type ? TEXT : FAINT, mb);
++        text_fit(F_SEMI, 20,SCREEN_W-160,ty,146,g_midi_map[a].type?TEXT:DIM,mb);
+     }
+     scrollbar(top, rows, row_h, NACT, g_ui.sub_scroll);
+     snprintf(b, sizeof b, "%d / %d   \xC2\xB7   saved to data/%s   \xC2\xB7   SELECT + START always quits", g_ui.sub_sel + 1, NACT,map_single?"mapping-single.conf":"mapping.conf");
+@@ -3201,6 +3214,7 @@ static void draw_mapping(void) {
+ }
+ 
+ /* Settings > Gain & loudness: rows, then what each deck and the master are doing now */
++static void solo_row(int,int,const char *,const char *,int);
+ static void draw_gain(void) {
+     char b[300];
+     backdrop();
+@@ -3208,6 +3222,7 @@ static void draw_gain(void) {
+     text(F_BOLD, 24, 14, 10, TEXT, "GAIN & LOUDNESS");
+     const int top = 56, panel = 92;
+     int avail = (SCREEN_H - 44 - 8 - panel - top) / NGAINROWS, row_h = avail > 40 ? 40 : avail < 26 ? 26 : avail;
++    if(g_set.text_size)row_h=40;
+     int fs = row_h >= 34 ? 18 : 15;
+     /* short screens: the rows scroll above the readout */
+     int rows = (SCREEN_H - 44 - 8 - panel - top) / row_h; if (rows > NGAINROWS) rows = NGAINROWS;
+@@ -3218,6 +3233,7 @@ static void draw_gain(void) {
+         else { col(PANEL); fill(0, y + row_h - 2, SCREEN_W, 1); }
+         if (i == 7 && r > 0) { col(LINE); fill(0, y - 1, SCREEN_W, 2); }  /* deck rows | master rows */
+         int ty = y + (row_h - 2 - fs - 4) / 2;
++        if(g_set.text_size){ gain_row_value(i,b,sizeof b); solo_row(y,row_h,gain_row_name(i),b,sel); continue; }
+         text(F_SEMI, fs, 22, ty, sel ? TEXT : DIM, gain_row_name(i));
+         gain_row_value(i, b, sizeof b);
+         float vx = SCREEN_W - 50, mw = SCREEN_W - 50 - 330;
+@@ -3260,6 +3276,7 @@ static void draw_audio(void) {
+         int first=count==NAUDIO?3:count-2;
+         if (i==first || i==first+1) { col(DECKC[i-first]); fill(10, y + 10, 4, row_h - 23); }
+         int ty = y + (row_h - 3 - 24) / 2;
++        if(g_set.text_size){ audio_row_value(i,b,sizeof b); solo_row(y,row_h,audio_row_name(i),b,sel); continue; }
+         text(F_SEMI, 20, 22, ty, sel ? TEXT : DIM, audio_row_name(i));
+         audio_row_value(i, b, sizeof b);
+         float vx = SCREEN_W - 50;
+@@ -3321,12 +3338,38 @@ int settings_row_height(int n) {
+     int h=SCREEN_H<560?40:50, available=(SCREEN_H-112)/n;
+     return h<available?h:available;
+ }
++static void solo_row(int y,int h,const char *label,const char *value,int selected) {
++    int fs=g_set.text_size==2?30:24;
++    int w=SCREEN_W;
++    while(fs>20 && text_w(F_BOLD,fs,label)+text_w(F_BOLD,fs,value)>w-94) fs--;
++    int ty=y+(h-fs)/2-3;
++    int vw=(int)fminf(text_w(F_BOLD,fs,value),w*.54f);
++    text_fit(F_BOLD,fs,16,ty,w-vw-90,TEXT,label);
++    text_fit(F_BOLD,fs,w-40-vw,ty,vw+2,selected?LOOPC:TEXT,value);
++    if(selected){text(F_BOLD,20,w-vw-62,y+h/2-13,TEXT,"<");text(F_BOLD,20,w-26,y+h/2-13,TEXT,">");}
++}
+ static void draw_rows_page(const char *title, int n, const char *(*name)(int), void (*value)(int, char *, size_t),
+                            const char *const *info, int ninfo) {
+     char b[300];
+     backdrop();
+     surface(0, 0, SCREEN_W, 50);
+     text(F_BOLD, 24, 14, 10, TEXT, title);
++    if(g_set.text_size) {
++        int rh=g_set.text_size==2?46:42, rows=(SCREEN_H-108)/rh;
++        int first=g_ui.sub_sel-rows/2;
++        if(first>n-rows)first=n-rows;
++        if(first<0)first=0;
++        snprintf(b,sizeof b,"%d / %d",g_ui.sub_sel+1,n);
++        text_r(F_BOLD,24,SCREEN_W-16,10,TEXT,b);
++        for(int i=first;i<n && i<first+rows;i++){
++            int y=56+(i-first)*rh,sel=i==g_ui.sub_sel;
++            if(sel)selbar(0,y,SCREEN_W,rh-2);
++            value(i,b,sizeof b);
++            solo_row(y,rh,name(i),b,sel);
++        }
++        text_c(F_SEMI,20,SCREEN_W/2,SCREEN_H-34,TEXT,"Up / Down    Select       Left / Right    Change       B    Back");
++        return;
++    }
+     const int top = 56, row_h = settings_row_height(n);
+     for (int i = 0; i < n; i++) {
+         int y = top + i * row_h, sel = i == g_ui.sub_sel;
+@@ -3503,6 +3546,11 @@ static void draw_settings(void) {
+             col(DECKC[(i - SET_FX_AU) / 2]); fill(10, y + 10, 4, row_h - 23);
+         }
+         int ty = y + (row_h - 3 - 24) / 2;
++        if(g_set.text_size) {
++            settings_value(i,b,sizeof b);
++            solo_row(y,row_h,settings_name(i),b,sel);
++            continue;
++        }
+         text(F_SEMI, 20, 22, ty, sel ? TEXT : DIM, settings_name(i));
+         settings_value(i, b, sizeof b);
+         float vw = text_w(F_BOLD, 20, b);
+@@ -3530,6 +3578,12 @@ static void draw_settings(void) {
+         col(LINE); fill(SCREEN_W - 6, top, 4, th);
+         col(DIM); fill(SCREEN_W - 6, by, 4, bh);
+     }
++    if(g_set.text_size){
++        snprintf(b,sizeof b,"%d / %d",g_ui.set_sel+1,nsettings);
++        text_c(F_SEMI,20,SCREEN_W/2,bottom-4,TEXT,b);
++        text_c(F_SEMI,20,SCREEN_W/2,SCREEN_H-36,TEXT,"Up / Down    Select       A    Open       B    Save & back");
++        return;
++    }
+     snprintf(b, sizeof b, "%d / %d   \xC2\xB7   saved to data/settings.conf", g_ui.set_sel + 1, nsettings);
+     text_c(F_SEMI, 13, SCREEN_W / 2, bottom + 3, FAINT, b);
+     draw_hints(hint_y);
+@@ -3544,7 +3598,7 @@ static int counts[2], pointers[2];
+ #define pointer_action pointers[screen_index]
+ #define player_keys hitboxes[screen_index]
+ #define player_count counts[screen_index]
+-static int player_unit(void) { return SCREEN_H < 560 ? 46 : SCREEN_H > 740 ? 66 : 56; }
++static int player_unit(void) { return g_set.text_size ? 54 : SCREEN_H < 560 ? 46 : SCREEN_H > 740 ? 66 : 56; }
+ 
+ static void player_key(int x, int y, int w, int h, const char *title, const char *hint, Col accent, int act) {
+     if (player_count >= 32) return;
+@@ -3556,8 +3610,12 @@ static void player_key(int x, int y, int w, int h, const char *title, const char
+     col(held ? TEXT : LINE); frame(x+2,y+2,w-4,h-4);
+     col(accent); fill(x+3,y+h-6,w-6,3);
+     int fs = h < 36 || w<76 ? 14 : h > 74 ? 23 : 19;
++    if (g_set.text_size && h>=50) {
++        fs=hint ? 24 : h>=80?30:24;
++        while (fs>15 && text_w(F_BOLD,fs,title)>w-10) fs--;
++    }
+     text_c(F_BOLD,fs,x+w/2,y+(h-fs-(hint ? 17 : 0))/2-3,held ? BG : TEXT,title);
+-    if (hint) text_c(F_SEMI,14,x+w/2,y+h/2+1,DIM,hint);
++    if (hint) text_c(F_SEMI,g_set.text_size?17:14,x+w/2,y+h/2+1,g_set.text_size?TEXT:DIM,hint);
+ }
+ 
+ /* The upper half of the single-deck MIXER tile is deliberately display-only.
+@@ -3856,17 +3914,18 @@ static void track_header(int side,int role,int height) {
+     col(local?dc:mixc(PANEL,dc,.15f)); fill(x,0,badge,height);
+     text_c(F_BOLD,20,x+badge/2,(height-20)/2,
+            local?(lum(dc)>.51f?BLACK_:WHITE_):dc,side?"B":"A");
+-    header_cover(side,x+badge+5,6,square,art);
++    if (!g_set.text_size) header_cover(side,x+badge+5,6,square,art);
++    else square=-5;
+     int left=x+badge+square+11,width=end-left-5;
+-    text_fit(F_BOLD,height<52?17:20,left,height/2-22,width,TEXT,title);
++    text_fit(F_BOLD,g_set.text_size?24:height<52?17:20,left,height/2-24,width,TEXT,title);
+     if (track || art) {
+         char short_key[12]="--";
+         if (key>=0) key_short((key/12)*12+(key+shift+12)%12,short_key,sizeof short_key);
+         if (shift) snprintf(short_key+strlen(short_key),sizeof short_key-strlen(short_key)," %+d",shift);
+-        int pad=(int)ceilf(text(F_BOLD,15,left,height/2+2,dc,short_key))+7;
++        int pad=(int)ceilf(text(F_BOLD,g_set.text_size?20:15,left,height/2+2,dc,short_key))+7;
+         left+=pad; width-=pad;
+     }
+-    if (width>12) text_fit(F_SEMI,15,left,height/2+2,width,DIM,artist);
++    if (width>12) text_fit(F_SEMI,g_set.text_size?17:15,left,height/2+2,width,g_set.text_size?TEXT:DIM,artist);
+     if (layout_single_multiplayer() && link_connected() && !link_external() && local!=link_master()) {
+         player_keys[player_count].rect=(SDL_Rect){x,0,end-x,height};
+         player_keys[player_count++].action=ACT_SYNC_MASTER;
+@@ -3914,10 +3973,12 @@ static void draw_player(void) {
+     if (STYLE==STYLE_BEVEL || fabsf(lum(TEXT)-lum(BG))<.4f) surface(0,u,w,u);
+     for (int i=0;i<5;i++) {
+         int x=w*centers[i]/100;
+-        text_c(F_SEMI,14,x,u+2,DIM,labels[i]);
++        text_c(F_SEMI,g_set.text_size?17:14,x,u+2,g_set.text_size?TEXT:DIM,labels[i]);
+         Col c=i==1?LOOPC:i==2?dc:TEXT;
+         if (fabsf(lum(c)-lum(PANEL))<.35f) c=mixc(c,TEXT,.65f);
+-        text_c(F_BOLD,22,x,u+19,c,values[i]);
++        int fs=g_set.text_size?30:22;
++        while(fs>17 && text_w(F_BOLD,fs,values[i])>w*(i==4?.15f:.17f)) fs--;
++        text_c(F_BOLD,fs,x,u+19,c,values[i]);
+     }
+     for (int i=0;i<10;i++) {
+         col(g_ui.vu[d->id]*10>i ? (i>7?BARC:GOOD) : LINE);

@@ -6,7 +6,9 @@ static void tap_key(int b){press(b);release(b);}
 int main(){
 SDL_Init(SDL_INIT_TIMER);
 static Track t={.bpm=120,.rate=48000,.analysed=1,.frames_ready=4800000,.total_frames=4800000,.decode_state=1};
+snprintf(g_data,sizeof g_data,"../run/persist");
 load_settings();mapping_defaults();assert(map_single && g_set.single==2 && g_set.sharing==1);
+assert(g_set.text_size==2);for(int i=0;i<3;i++){layout_row_change(12,1);settings_save();load_settings();assert(g_set.text_size==i);screen_pick(640,480);assert(SCREEN_H==600-i*60);}
 for(int k=0;k<2;k++){
 g_set.role=k;
 Deck*d=&g_eng.deck[0]; d->track=&t;d->range=.16; d->loop_beats=4; d->pos=48000;d->tempo=0;
