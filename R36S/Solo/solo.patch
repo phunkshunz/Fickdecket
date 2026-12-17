@@ -1,0 +1,388 @@
+diff --git a/port/decks4all.sh b/port/decks4all.sh
+index 7e43173..c5ddf02 100755
+--- a/port/decks4all.sh
++++ b/port/decks4all.sh
+@@ -15,9 +15,9 @@ DEVICE_ARCH="${DEVICE_ARCH:-aarch64}"
+ type pm_platform_helper >/dev/null 2>&1 || pm_platform_helper() { :; }
+ type pm_finish >/dev/null 2>&1 || pm_finish() { :; }
+ 
+-GAMEDIR="/$directory/ports/decks4all"
++GAMEDIR="/$directory/ports/FickdecketSolo"
+ BINARY="decks4all.${DEVICE_ARCH}"
+-cd "$GAMEDIR"
++cd "$GAMEDIR" || exit 1
+ > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+ echo "== decks4all launcher == $(date)  uptime $(cut -d. -f1 /proc/uptime)s"
+ echo "CFW=${CFW_NAME} ${CFW_VERSION} device=${DEVICE_NAME} panel=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+@@ -33,19 +33,10 @@ done
+ 
+ export OD2_MUSIC="${OD2_MUSIC:-/$directory/music}"
+ export OD2_DATA="$GAMEDIR/data"
+-# Coming from the old "OpenDeck 2 Tracks" port: take over its settings,
+-# mapping and analysis cache (copied once; the old folder is left alone).
+-OLDDATA="/$directory/ports/opendeck-2tracks/data"
+-if [ ! -d "$OD2_DATA" ] && [ -d "$OLDDATA" ]; then
+-  echo "[launcher] copying settings and analysis from $OLDDATA"
+-  cp -r "$OLDDATA" "$OD2_DATA"
+-fi
+ mkdir -p "$OD2_DATA"
+ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+ 
+ $ESUDO chmod +x "$GAMEDIR/$BINARY"
+-# gptokeyb only as the Select+Start kill switch; every key is unassigned.
+-[ -n "$GPTOKEYB2" ] && $GPTOKEYB2 "$BINARY" -c "$GAMEDIR/decks4all.gptk" > /dev/null 2>&1 &
+ pm_platform_helper "$GAMEDIR/$BINARY"
+ 
+ ./"$BINARY" &
+diff --git a/src/link.c b/src/link.c
+index 16e5040..2ab9790 100644
+--- a/src/link.c
++++ b/src/link.c
+@@ -784,7 +784,7 @@ void link_tick(double now) {
+             client_seen[j]=now; client_mask|=bit;
+             peer=q[ID]; addr=in->addr;
+             receive_controls(q,j);
+-            for (int i=0;i<PARAMS;i++) {
++            if (sharing!=1) for (int i=0;i<PARAMS;i++) {
+                 uint32_t ver=q[MIX+2*i], v=q[MIX+2*i+1];
+                 if (v>60000 || ver<=version[i] || ver>=0x7fffffffu) continue;
+                 version[i]=ver; cached[i]=v; write_param(i,v/60000.f);
+@@ -847,7 +847,7 @@ void link_tick(double now) {
+                     set_leader(((leader&~1u)+2)|!old);
+                 previous_play=a_ready; other_play=b_ready; peer_track=p[TRACK]; local_track=track_serial;
+             }
+-            for (int i=0;i<PARAMS;i++) {
++            if (sharing!=1) for (int i=0;i<PARAMS;i++) {
+                 uint32_t ver=p[MIX+2*i], v=p[MIX+2*i+1];
+                 if (v>60000 || ver<=version[i] || ver>=0x7fffffffu) continue;
+                 if ((sharing==2 && !role) || (sharing==1 && i<CROSS && i/CHANNEL==role)) continue;
+@@ -990,6 +990,7 @@ void link_change(int i,int dir) {
+         return;
+     }
+ #endif
++    if (i==2 || i==5 || i==7) { ui_toast("Solo: local audio and library"); return; }
+     if (i==4 || i==8) return;
+     if ((g_set.single==3 || g_set.single==4) && (i==2 || i==5 || i==7)) {
+         ui_toast("Double Deck Host uses library sharing and host audio"); return;
+diff --git a/src/main.c b/src/main.c
+index c663fb1..7a2dcdd 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -798,9 +798,9 @@ static void browser_press(int b) {
+     case B_L1:    g_ui.sel -= ui_browser_rows(); break;
+     case B_R1:    g_ui.sel += ui_browser_rows(); break;
+     case B_Y:     load_to(0); break;
+-    case B_B:     load_to(1); break;
+-    case B_X:     deck_play(&g_eng.deck[0]); break;
+-    case B_A:     deck_play(&g_eng.deck[!layout_single_deck()]); break;
++    case B_B:     g_ui.browser = 0; break;
++    case B_X:     break;
++    case B_A:     load_to(0); break;
+     case B_START: g_ui.browser = 0; break;
+     case B_R2:    g_ui.settings = 1; break;
+     case B_L2:
+@@ -1264,7 +1264,55 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
+     return 0;
+ }
+ 
++/* Fickdecket R36S: fail closed on interrupted holds. */
++static int live_exit, live_fn, live_count;
++static Uint32 exit_at, fn_at;
++static int fine_button = -1;
++static Uint32 fine_since, fine_last;
++static void fine_step(int b) {
++    int k = 0;
++    Deck *d = &g_eng.deck[k];
++    double bpm = deck_bpm(d);
++    if (!(bpm > 0) || d->sync) {
++        fine_button = -1;
++        ui_toast(d->sync ? "Turn SYNC off first" : "No BPM grid");
++        return;
++    }
++    double delta = (b == B_RIGHT || b == B_UP ? .1 : -.1) / d->track->bpm;
++    if (fabs(d->tempo + delta) > d->range + 1e-10) {
++        fine_button = -1;
++        ui_toast("Tempo limit");
++        return;
++    }
++    deck_tempo_nudge(d,delta);
++    ui_toast("PLAYER %c  %.2f BPM", 'A'+g_set.role, deck_bpm(d));
++}
++static void fine_tick(Uint32 now) {
++    if (fine_button < 0) return;
++    if (g_held[B_START] || !g_held[fine_button] || g_ui.mixer_open ||
++        g_ui.settings || g_ed.open || g_ui.browser || g_fn_held || g_held[B_SELECT]) {
++        fine_button = -1; return;
++    }
++    Uint32 elapsed = now - fine_since;
++    if (elapsed >= 500 && now - fine_last >= (elapsed < 1500 ? 160u : elapsed < 3000 ? 80u : 40u)) {
++        fine_step(fine_button);
++        fine_last = now;
++    }
++}
+ static void press(int b) {
++    if (fine_button == b) return;
++    fine_button = -1;
++    if (b == B_SELECT || b == B_START) {
++        if (g_held[b]) return;
++        if (g_held[b == B_SELECT ? B_START : B_SELECT]) {
++            g_held[b] = g_ui.pad_held[b] = 1;
++            g_down_at[b] = g_repeat_at[b] = exit_at = SDL_GetTicks();
++            g_start_armed = g_start_map = 0;
++            g_start_used = live_exit = 1;
++            live_count = 0;
++            return;
++        }
++    } else live_exit = 0;
+     Deck *A = &g_eng.deck[0], *B = &g_eng.deck[1];
+     g_last_input = now_seconds();
+     g_held[b] = 1; g_ui.pad_held[b] = 1; g_down_at[b] = g_repeat_at[b] = SDL_GetTicks();
+@@ -1274,8 +1322,7 @@ static void press(int b) {
+      * Set this before routing to editor, browser, mixer or deck handlers so
+      * releasing START cannot accidentally dispatch its plain BROWSE action. */
+     if (b != B_START && b != B_SELECT && g_held[B_START] && g_start_armed) g_start_used = 1;
+-    if (b == B_SELECT) { if (!g_ui.settings && !g_ed.open && !g_ui.browser) select_gestures(); return; }
+-    if (g_held[B_SELECT] && b == B_START) { if (g_ui.settings) settings_save(); g_quit = 1; return; }
++    if (b == B_SELECT) return;
+     if (g_ui.settings) { settings_press(b); return; }
+     if (g_ed.open) {
+         /* Grid Editor uses the same tap/hold START gesture as the deck. Do not
+@@ -1297,22 +1344,30 @@ static void press(int b) {
+         }
+         return;
+     }
+-    if (!g_held[B_SELECT] && !(g_held[B_START] && g_start_armed) && deck_screen_gestures(b)) return;   /* not on the START layer */
++    if (!layout_single_deck() && deck_screen_gestures(b)) return;   /* not on the START layer */
+     /* the deck screen: whatever the mapping says (the default is the original layout) */
+     if (b == B_START && !g_held[B_SELECT] && !g_fn_held) { g_start_armed = 1; g_start_used = 0; return; }
+     int layer = g_held[B_SELECT] ? LAYER_SELECT : g_fn_held ? LAYER_FN : g_held[B_START] && g_start_armed ? LAYER_START : LAYER_PLAIN;
++    if (layer == LAYER_PLAIN && (b == B_UP || b == B_DOWN)) {
++        fine_button = b;
++        fine_since = fine_last = SDL_GetTicks();
++        fine_step(b);
++        return;
++    }
+     if (layer == LAYER_PLAIN && mixmode_press(b)) return;
+     mapping_pad_press(b, layer);
+     (void)A; (void)B;
+ }
+ 
+ static void release(int b) {
++    if (b == B_START || b == fine_button) fine_button = -1;
++    live_exit = 0;
+     g_last_input = now_seconds();
+     g_held[b] = 0; g_ui.pad_held[b] = 0;
+     if (g_hc_btn[b]) { g_hc_btn[b] = 0; return; }
+     if (g_ed.open && b != B_START && g_editor_hot_pending[b]) {
+         if (remote_library_client()) link_remote_command(
+-            SDL_GetTicks()-g_down_at[b]>=650 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
++            SDL_GetTicks()-g_down_at[b]>=4000 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
+             (float)g_editor_hot_slot[b]);
+         else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
+         g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
+@@ -1352,7 +1407,9 @@ static int g_fn_src;
+ static void fn_source(int src, int down) {
+     int was = g_fn_held;
+     g_fn_src = down ? g_fn_src | src : g_fn_src & ~src;
+-    g_fn_held = g_ui.fn_held = g_fn_src != 0;
++    if (!g_fn_src) live_fn = 0;
++    else if (!live_fn) { live_fn = 1; fn_at = SDL_GetTicks(); }
++    g_fn_held = g_ui.fn_held = live_fn == 1 && SDL_GetTicks()-fn_at >= 4000u;
+     if (g_fn_held == was) return;
+     g_last_input = now_seconds();
+     if (g_fn_held && g_held[B_START] && g_start_armed) g_start_used = 1;   /* START + FN is not a START tap */
+@@ -1520,7 +1577,7 @@ static void continuous(float dt) {
+     }
+     if (g_ed.open && !g_ui.settings) {
+         for (int b = 0; b < B_COUNT && !remote_library_client(); b++) {
+-            if (g_editor_hot_pending[b] && g_held[b] && !g_editor_hot_deleted[b] && now - g_down_at[b] >= 650) {
++            if (g_editor_hot_pending[b] && g_held[b] && !g_editor_hot_deleted[b] && now - g_down_at[b] >= 4000) {
+                 if (g_ed.cues.mask & (1u << g_editor_hot_slot[b])) {
+                     editor_hotcue_delete(g_editor_hot_slot[b]);
+                     g_editor_hot_deleted[b] = 1;
+@@ -1580,7 +1637,7 @@ static void continuous(float dt) {
+     int deck_screen = !g_ui.settings && !g_ed.open && !g_ui.browser;
+     for (int k = 0; k < 2; k++) g_ui.hc_bank[k] = deck_screen && !g_held[B_SELECT] ? hc_bank(k) : -1;
+     for (int b = 0; b < B_COUNT; b++)                  /* hot cue button held 1 s: clear it */
+-        if (g_hc_btn[b] && !g_hc_done[b] && g_held[b] && now - g_down_at[b] >= 1000) {
++        if (g_hc_btn[b] && !g_hc_done[b] && g_held[b] && now - g_down_at[b] >= 4000) {
+             int v = g_hc_btn[b] - 1;
+             deck_hotcue_clear(&g_eng.deck[v / NHOTCUES], v % NHOTCUES);
+             g_hc_done[b] = 1;
+@@ -1670,7 +1727,11 @@ static void drop_path(const char *p) {
+     g_ui.browser = 1;
+     ui_toast("Music folder: %d tracks", g_lib.ntracks);
+ }
+-static void load_settings(void) { settings_load(g_data); map_single = !!layout_single_deck(); }
++static void load_settings(void) { settings_load(g_data);
++    /* Both roles play deck[0]. The second slot is the peer. */
++    g_set.single=2; g_set.dual=0; g_set.sharing=1; g_set.wifi_topology=0;
++    g_set.wireless=0; g_set.hc_mode[0]=g_set.hc_mode[1]=0;
++    map_single=1; }
+ 
+ /* ---- offline test mode ----------------------------------------------------
+  * OD2_TEST=1 OD2_LOAD_A=file OD2_LOAD_B=file OD2_SECONDS=20
+@@ -2269,7 +2330,7 @@ int main(int argc, char **argv) {
+     library_setup();
+     library_open(g_music, g_cache, g_eng.rate);
+ 
+-    int pw = 720, ph = 720;                         /* physical screen (handheld) / window (desktop) */
++    int pw = 640, ph = 480;                         /* physical screen (handheld) / window (desktop) */
+     SDL_DisplayMode dm;
+     int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
+                   && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
+@@ -2331,7 +2392,8 @@ int main(int argc, char **argv) {
+         SDL_Event e;
+         while (SDL_PollEvent(&e)) {
+             switch (e.type) {
+-            case SDL_QUIT: g_quit = 1; break;
++            case SDL_QUIT: ui_toast("Hold SELECT + START for 5s"); break;
++            case SDL_JOYDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1; break;
+             case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
+                 if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
+                     (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
+@@ -2359,7 +2421,7 @@ int main(int argc, char **argv) {
+                 break;
+ #endif
+             case SDL_WINDOWEVENT:
+-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) wave_cancel();
++                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { fine_button = -1; live_exit = 0; live_fn = -1; wave_cancel(); }
+                 if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
+                     wave_cancel();
+                     desktop_resize(win, r, e.window.data1, e.window.data2);
+@@ -2443,7 +2505,7 @@ int main(int argc, char **argv) {
+                     pad_guide_check();
+                 }
+                 break;
+-            case SDL_CONTROLLERDEVICEREMOVED:
++            case SDL_CONTROLLERDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1;
+                 if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
+                     SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
+                     pad_guide_check();
+@@ -2581,7 +2643,7 @@ int main(int argc, char **argv) {
+                 case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
+                 case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
+                 case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
+-                case SDLK_ESCAPE: g_quit = 1; break;
++                case SDLK_ESCAPE: /* blocked in live build */ break;
+                 case SDLK_F11:                         /* desktop: fullscreen on / off */
+                     if (g_desktop && e.type == SDL_KEYDOWN)
+                         SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+@@ -2600,6 +2662,19 @@ int main(int argc, char **argv) {
+         float dt = (float)(now - last); last = now;
+         if (dt > 0.1f) dt = 0.1f;
+         { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }
++        fine_tick(SDL_GetTicks());
++        fn_source(0,0);
++        if (live_exit && g_held[B_START] && g_held[B_SELECT]) {
++            Uint32 ms = SDL_GetTicks() - exit_at;
++            if (ms >= 5000u) {
++                live_exit = 0;
++                if (g_ui.settings) settings_save();
++                g_quit = 1;
++            } else if (live_count != 5-(int)(ms/1000)) {
++                live_count = 5-(int)(ms/1000);
++                ui_toast("EXIT %ds - release to cancel",live_count);
++            }
++        }
+         continuous(dt);
+         link_tick(now);
+         service_remote_library_request();
+diff --git a/src/mapping.c b/src/mapping.c
+index e0b360b..44453f9 100644
+--- a/src/mapping.c
++++ b/src/mapping.c
+@@ -264,17 +264,21 @@ void mapping_defaults(void) {
+     s[B_LEFT] = ACT_XF_A; s[B_RIGHT] = ACT_XF_B; s[B_DOWN] = ACT_XF_CENTRE; s[B_UP] = ACT_QUANTIZE;
+     if (map_single) {
+         int *h = g_pad_map[LAYER_START];
+-        p[B_A] = ACT_A_PLAY; p[B_B] = ACT_A_CUE; p[B_X] = ACT_A_KEYLOCK; p[B_Y] = ACT_MIXER;
+-        p[B_L1] = ACT_A_JUMP_BACK; p[B_R1] = ACT_A_JUMP_FWD;
++        p[B_A] = ACT_A_PLAY; p[B_B] = ACT_A_CUE; p[B_X] = ACT_A_SYNC; p[B_Y] = ACT_A_LOOP;
++        p[B_L1] = ACT_LOOP_IN; p[B_R1] = ACT_LOOP_OUT;
++        p[B_LEFT] = ACT_A_JUMP_BACK; p[B_RIGHT] = ACT_A_JUMP_FWD;
++        p[B_UP] = ACT_A_PITCH_UP; p[B_DOWN] = ACT_A_PITCH_DOWN;
++        s[B_LEFT] = ACT_JUMP_SMALL; s[B_RIGHT] = ACT_JUMP_BIG;
++        s[B_UP] = ACT_ZOOM_IN; s[B_DOWN] = ACT_ZOOM_OUT;
+         p[B_L2] = ACT_A_LOOP_HALF; p[B_R2] = ACT_A_LOOP_X2;
+         p[B_START] = ACT_BROWSER;
+-        p[B_R3] = ACT_A_SYNC; p[B_L3] = ACT_A_PFL;
++        p[B_R3] = ACT_NONE; p[B_L3] = ACT_A_PFL;
+         s[B_R3] = ACT_A_TEMPO0;
+-        s[B_L1] = ACT_JUMP_SMALL; s[B_R1] = ACT_JUMP_BIG;
+-        s[B_X] = ACT_A_HPF; s[B_Y] = ACT_A_LOOP;
++        s[B_L1] = ACT_QUANTIZE; s[B_R1] = ACT_A_KEYLOCK;
++        s[B_X] = ACT_A_HPF; s[B_Y] = ACT_RELOOP;
+         s[B_A] = ACT_A_PFL; s[B_B] = ACT_MIXER;
+         hotcue_layer_defaults(h);
+-        h[B_L1] = ACT_BANK; h[B_R1] = ACT_SYNC_MASTER;
++        h[B_L1] = ACT_BANK; h[B_R1] = ACT_NONE;
+         h[B_L2] = ACT_LOOP_IN; h[B_R2] = ACT_LOOP_OUT;
+         h[B_L3] = ACT_SLIP; h[B_R3] = ACT_VINYL;
+         memset(g_midi_map, 0, sizeof g_midi_map);
+diff --git a/src/settings.c b/src/settings.c
+index dc48b87..a447b63 100644
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -570,6 +570,7 @@ void layout_row_value(int i, char *b, size_t n) {
+     snprintf(b, n, "%s", v ? "SHOWN" : "HIDDEN");
+ }
+ void layout_row_change(int i, int dir) {
++    if (!i) { ui_toast("Fickdecket Solo"); return; }
+     if (!i) {
+         Deck *b = &g_eng.deck[1];
+         if (!layout_single_deck() && (b->playing || b->cue_preview || b->play_wait)) {
+diff --git a/src/ui.c b/src/ui.c
+index a6fb6fa..26cf6a3 100644
+--- a/src/ui.c
++++ b/src/ui.c
+@@ -2184,6 +2184,16 @@ static void layer_hints(int layer, char *l1, char *l2, size_t n) {
+ }
+ 
+ static void deck_hints(int layer, char *l1, char *l2, size_t n) {
++    if (layout_single_deck() && layer == LAYER_PLAIN) {
++        snprintf(l1,n,"A play   B cue   X sync   Y loop   L1 in   R1 out   L2 / R2 half / double");
++        snprintf(l2,n,"Up / Down BPM 0.1    Left / Right jump %g beats    START tracks",g_set.jump_beats);
++        return;
++    }
++    if (layout_single_deck() && layer == LAYER_SELECT) {
++        snprintf(l1,n,"Left / Right jump size   Up / Down zoom   Y reloop   B mixer");
++        snprintf(l2,n,"L1 quantize    R1 key lock    START 5s quit");
++        return;
++    }
+     if (layer == LAYER_START || layer == LAYER_FN) { layer_hints(layer, l1, l2, n); return; }
+     const int off = ACT_B_CUE - ACT_A_CUE, nd = (int)(sizeof HINT_DECK / sizeof HINT_DECK[0]);
+     char it[96], ga[300] = "", gb[300] = "";
+@@ -2267,16 +2277,16 @@ static void draw_pane_hints(int y0, int browser) {
+         }
+     } else if (g_ui.settings && g_ui.sub == 1) {
+         t1 = "@UP / @DOWN choose    @A assign a pad button    @X MIDI learn    @Y clear";
+-        t2 = "@L1 / @R1 page    @B back (saves)    @SELECT + @START quit";
++        t2 = "@L1 / @R1 page    @B back (saves)    @SELECT + @START 5s quit";
+     } else if (g_ui.settings && g_ui.sub == 3) {
+         t1 = "@UP / @DOWN scroll";
+-        t2 = "@B back    @SELECT + @START quit";
++        t2 = "@B back    @SELECT + @START 5s quit";
+     } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8)) {
+         t1 = "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
+-        t2 = "@B back (saves)    @SELECT + @START quit";
++        t2 = "@B back (saves)    @SELECT + @START 5s quit";
+     } else if (g_ui.settings) {
+         t1 = "@DPAD @UP / @DOWN choose    @LEFT / @RIGHT change (applies live)";
+-        t2 = "@B or @R2 back to BROWSE (saves)    @SELECT + @START quit";
++        t2 = "@B or @R2 back to BROWSE (saves)    @SELECT + @START 5s quit";
+     } else if (browser && g_bd.open == BD_KEYS) {
+         if (g_ui.kb_hints) { t1 = "type    BACKSPACE delete"; t2 = "ENTER done    ESC cancel"; }
+         else { t1 = "@DPAD move    @A type    @Y space    @X delete"; t2 = "@START done    @B cancel"; }
+@@ -2290,9 +2300,9 @@ static void draw_pane_hints(int y0, int browser) {
+         t1 = "@SEL+  @L1 / @R1 tab    @UP / @DOWN sort    @LEFT / @RIGHT jump    @Y favorite";
+         t2 = "@SEL+  @A menu    @L2 prepare    @B add to playlist    @X remove    @R2 export";
+     } else if (browser) {
+-        t1 = g_set.single==1 ? "@DPAD select    @Y load    @B reference    @L1 / @R1 page" : g_set.single ? "@DPAD select    @LEFT / @RIGHT folders    @L1 / @R1 page    @Y / @B load" : "@DPAD[ / L-STICK] select    @LEFT / @RIGHT folder up / open    @L1 / @R1 page    @Y / @B load A / B";
++        t1 = g_set.single==1 ? "@DPAD select    @Y load    @B reference    @L1 / @R1 page" : g_set.single ? "@DPAD select    @LEFT / @RIGHT folders    @L1 / @R1 page    @A load    @B back" : "@DPAD[ / L-STICK] select    @LEFT / @RIGHT folder up / open    @L1 / @R1 page    @Y / @B load A / B";
+         t2 = remote_library_client() ? "@L2 GRID EDITOR    @R2 SETTINGS    @START close"
+-           : layout_single_deck() ? "@X / @A play    @L2 GRID EDITOR    @R2 SETTINGS    hold @SELECT more    @START close"
++           : layout_single_deck() ? "@L2 GRID EDITOR    @R2 SETTINGS    hold @SELECT more    @START close"
+            : "@X / @A play A / B    @L2 GRID EDITOR    @R2 SETTINGS    hold @SELECT more    @START close";
+     } else if (g_ui.mixmode && !g_ui.select_held && !g_ui.start_held && !layout_single_deck()) {
+         /* mixer mode: how to pick and set, and the button that ends it */
