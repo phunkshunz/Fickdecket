@@ -1,22 +1,68 @@
 diff --git a/port/decks4all.sh b/port/decks4all.sh
-index 7e43173..c5ddf02 100755
+index 7e43173..c2eab23 100755
 --- a/port/decks4all.sh
 +++ b/port/decks4all.sh
-@@ -15,9 +15,9 @@ DEVICE_ARCH="${DEVICE_ARCH:-aarch64}"
- type pm_platform_helper >/dev/null 2>&1 || pm_platform_helper() { :; }
- type pm_finish >/dev/null 2>&1 || pm_finish() { :; }
- 
+@@ -1,58 +1,69 @@
+ #!/bin/bash
+-# PORTMASTER: decks4all.zip, decks4all.sh
+-# decks4all -- two-deck DJ player for 720x720 handhelds.
++# Fickdecket Solo R36S rev 2
++solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
++solo_dir="$solo_root/FickdecketSolo"
++if [ ! -d "$solo_dir" ]; then
++    echo "Missing folder $solo_dir. Extract both items next to each other." > "$solo_root/FickdecketSolo-error.txt"
++    exit 1
++fi
++exec >"$solo_dir/log.txt" 2>&1 || exit 1
++echo "Fickdecket Solo R36S rev 2 | $(date) | $(uname -m)"
++echo "Location: $solo_dir"
++getconf GNU_LIBC_VERSION || true
++solo_bin="$solo_dir/decks4all.aarch64"
++if [ ! -s "$solo_bin" ]; then echo "Missing binary: $solo_bin"; exit 1; fi
+ XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+-if [ -d "/opt/system/Tools/PortMaster/" ]; then controlfolder="/opt/system/Tools/PortMaster"
+-elif [ -d "/opt/tools/PortMaster/" ]; then controlfolder="/opt/tools/PortMaster"
+-elif [ -d "$XDG_DATA_HOME/PortMaster/" ]; then controlfolder="$XDG_DATA_HOME/PortMaster"
+-else controlfolder="/roms/ports/PortMaster"; fi
+-source "$controlfolder/control.txt"
+-[ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
+-get_controls
+-# Older PortMaster (stock EmuELEC on the R36 Ultra X, for one) sets no
+-# DEVICE_ARCH and has no pm_platform_helper, pm_finish or gptokeyb2.
+-DEVICE_ARCH="${DEVICE_ARCH:-aarch64}"
+-type pm_platform_helper >/dev/null 2>&1 || pm_platform_helper() { :; }
+-type pm_finish >/dev/null 2>&1 || pm_finish() { :; }
+-
 -GAMEDIR="/$directory/ports/decks4all"
-+GAMEDIR="/$directory/ports/FickdecketSolo"
- BINARY="decks4all.${DEVICE_ARCH}"
+-BINARY="decks4all.${DEVICE_ARCH}"
 -cd "$GAMEDIR"
+-> "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+-echo "== decks4all launcher == $(date)  uptime $(cut -d. -f1 /proc/uptime)s"
+-echo "CFW=${CFW_NAME} ${CFW_VERSION} device=${DEVICE_NAME} panel=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+-
+-# Pad: read the pad natively by PHYSICAL position, using ROCKNIX's own map.
+-# Labels are Nintendo-style: A = east, B = south, X = north, Y = west.
+-for p in SOUTH EAST NORTH WEST SELECT START DPAD_UP:UP DPAD_DOWN:DOWN DPAD_LEFT:LEFT DPAD_RIGHT:RIGHT TL:L1 TR:R1 TL2:L2 TR2:R2 THUMBL:L3 THUMBR:R3; do
+-  src="${p%%:*}"; dst="${p#*:}"
+-  v="$(eval echo "\${DEVICE_BTN_${src}:-}")"
+-  [ -n "$v" ] && export "OD2_BTN_${dst}=$v"
++for controlfolder in /opt/system/Tools/PortMaster /opt/tools/PortMaster "$XDG_DATA_HOME/PortMaster" "$solo_root/PortMaster" /roms/ports/PortMaster /roms2/ports/PortMaster; do
++    [ -r "$controlfolder/control.txt" ] || continue
++    echo "PortMaster: $controlfolder"
++    source "$controlfolder/control.txt"
++    [ ! -r "$controlfolder/mod_${CFW_NAME}.txt" ] || source "$controlfolder/mod_${CFW_NAME}.txt"
++    if type get_controls >/dev/null 2>&1; then get_controls; fi
++    break
+ done
+-[ -f "$GAMEDIR/pad.conf" ] && { set -a; . "$GAMEDIR/pad.conf"; set +a; }
+-
+-export OD2_MUSIC="${OD2_MUSIC:-/$directory/music}"
++GAMEDIR="$solo_dir"
++BINARY=decks4all.aarch64
 +cd "$GAMEDIR" || exit 1
- > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
- echo "== decks4all launcher == $(date)  uptime $(cut -d. -f1 /proc/uptime)s"
- echo "CFW=${CFW_NAME} ${CFW_VERSION} device=${DEVICE_NAME} panel=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
-@@ -33,19 +33,10 @@ done
- 
- export OD2_MUSIC="${OD2_MUSIC:-/$directory/music}"
++echo "CFW=$CFW_NAME $CFW_VERSION device=$DEVICE_NAME arch=$DEVICE_ARCH"
++if [ -n "$sdl_controllerconfig" ]; then export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"; fi
++if [ -f pad.conf ]; then set -a; source ./pad.conf; set +a; fi
  export OD2_DATA="$GAMEDIR/data"
 -# Coming from the old "OpenDeck 2 Tracks" port: take over its settings,
 -# mapping and analysis cache (copied once; the old folder is left alone).
@@ -24,16 +70,119 @@ index 7e43173..c5ddf02 100755
 -if [ ! -d "$OD2_DATA" ] && [ -d "$OLDDATA" ]; then
 -  echo "[launcher] copying settings and analysis from $OLDDATA"
 -  cp -r "$OLDDATA" "$OD2_DATA"
--fi
- mkdir -p "$OD2_DATA"
- export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
- 
- $ESUDO chmod +x "$GAMEDIR/$BINARY"
++mkdir -p "$OD2_DATA" || exit 1
++export OD2_RES=640x480 OD2_FULLSCREEN=1 OD2_DESKTOP=0
++if [ -z "$OD2_MUSIC" ]; then
++    for folder in "$solo_root/../music" "$GAMEDIR/music" /roms2/music /roms/music; do
++        [ -d "$folder" ] || continue
++        if [ -n "$(find "$folder" -type f ! -name '._*' \( -iname '*.wav' -o -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.aif*' -o -iname '*.ogg' \) -print -quit)" ]; then
++            OD2_MUSIC="$(cd "$folder" && pwd -P)"; break
++        fi
++    done
++fi
++export OD2_MUSIC="${OD2_MUSIC:-$GAMEDIR/music}"
++echo "Music: $OD2_MUSIC"
++chmod +x "$solo_bin" 2>/dev/null || true
++if type pm_platform_helper >/dev/null 2>&1; then pm_platform_helper "$solo_bin"; fi
++# Use firmware SDL when it supplies all imported functions. Override in pad.conf.
++if [ -z "$SOLO_SDL" ]; then
++    SOLO_SDL=bundled
++    if command -v ldd >/dev/null; then
++        check="$(ldd -r "$solo_bin" 2>&1)"
++        echo "$check"
++        if [[ "$check" == *libSDL2* && "$check" != *"not found"* && "$check" != *"undefined symbol"* ]]; then SOLO_SDL=system; fi
++    fi
++fi
++echo "SDL=$SOLO_SDL video=$SDL_VIDEODRIVER audio=$SDL_AUDIODRIVER"
++if [ "$SOLO_SDL" = bundled ]; then
++    export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++fi
++if [ -x "$solo_bin" ]; then
++    "$solo_bin"
++    status=$?
++elif [ -x /lib/ld-linux-aarch64.so.1 ]; then
++    /lib/ld-linux-aarch64.so.1 "$solo_bin"
++    status=$?
++else
++    echo "No executable permission or ARM64 loader"; status=126
+ fi
+-mkdir -p "$OD2_DATA"
+-export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+-
+-$ESUDO chmod +x "$GAMEDIR/$BINARY"
 -# gptokeyb only as the Select+Start kill switch; every key is unassigned.
 -[ -n "$GPTOKEYB2" ] && $GPTOKEYB2 "$BINARY" -c "$GAMEDIR/decks4all.gptk" > /dev/null 2>&1 &
- pm_platform_helper "$GAMEDIR/$BINARY"
- 
- ./"$BINARY" &
+-pm_platform_helper "$GAMEDIR/$BINARY"
+-
+-./"$BINARY" &
+-APP=$!
+-( while kill -0 $APP 2>/dev/null; do sleep 15
+-    r=$(awk '/^VmRSS/{print $2}' /proc/$APP/status 2>/dev/null); a=$(awk '/^MemAvailable/{print $2}' /proc/meminfo)
+-    [ -n "$r" ] && echo "[mem] decks4all RSS $((r/1024)) MB, MemAvailable $((a/1024)) MB"; done ) &
+-wait $APP
+-echo "[launcher] exit $?"
+-pm_finish
++echo "Fickdecket exit=$status"
++if type pm_finish >/dev/null 2>&1; then pm_finish; fi
++exit "$status"
+diff --git a/port/decks4all/port.json b/port/decks4all/port.json
+index 825991b..9c1530d 100644
+--- a/port/decks4all/port.json
++++ b/port/decks4all/port.json
+@@ -1,28 +1,26 @@
+ {
+- "version": 3,
+- "name": "decks4all.zip",
+- "items": [
+-  "decks4all.sh",
+-  "decks4all"
+- ],
+- "attr": {
+-  "title": "decks4all",
+-  "porter": [
+-   "local"
++  "version": 3,
++  "name": "FickdecketSolo.zip",
++  "items": [
++    "FickdecketSolo.sh",
++    "FickdecketSolo"
+   ],
+-  "desc": "Two-deck XDJ-style DJ player for handhelds (made for 720x720, fits other screens): beat-synced decks with tempo-matched waveforms, key lock, loops, per-deck stick FX with FX lock and backspin, 3-band EQ for DJ controllers, a beat grid editor, button & MIDI mapping, headphone cue routing (split, 4-channel, USB DAC), 5 crossfader curves, CDJ pitch ranges, auto-gain (LUFS), key detection, played-track marks, 9 skins.",
+-  "genres": [
+-   "music"
+-  ],
+-  "rtr": true,
+-  "exp": true,
+-  "runtime": null,
+-  "reqs": [
+-   "!lowres"
+-  ],
+-  "arch": [
+-   "aarch64"
+-  ],
+-  "inst": "Put MP3, FLAC or WAV files in roms/music, then launch. Settings: in BROWSE press R2. Grid editor: in BROWSE press L2."
+- }
+-}
+\ No newline at end of file
++  "attr": {
++    "title": "Fickdecket Solo R36S rev 2",
++    "porter": [
++      "local"
++    ],
++    "desc": "Local single deck DJ player with optional network beat sync. 640x480, ARM64.",
++    "genres": [
++      "music"
++    ],
++    "rtr": true,
++    "exp": true,
++    "runtime": null,
++    "reqs": [],
++    "arch": [
++      "aarch64"
++    ],
++    "inst": "Put MP3, FLAC or WAV files in roms/music, then launch. Settings: in BROWSE press R2. Grid editor: in BROWSE press L2."
++  }
++}
 diff --git a/src/link.c b/src/link.c
 index 16e5040..2ab9790 100644
 --- a/src/link.c
@@ -65,7 +214,7 @@ index 16e5040..2ab9790 100644
      if ((g_set.single==3 || g_set.single==4) && (i==2 || i==5 || i==7)) {
          ui_toast("Double Deck Host uses library sharing and host audio"); return;
 diff --git a/src/main.c b/src/main.c
-index c663fb1..7a2dcdd 100644
+index c663fb1..403749f 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -798,9 +798,9 @@ static void browser_press(int b) {
@@ -180,7 +329,28 @@ index c663fb1..7a2dcdd 100644
              (float)g_editor_hot_slot[b]);
          else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
          g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
-@@ -1352,7 +1407,9 @@ static int g_fn_src;
+@@ -1343,6 +1398,20 @@ static void release(int b) {
+     mapping_pad_release(b);
+ }
+ 
++/* A missed release must not leave the exit combo or BPM repeat armed. */
++static int trigger_down[2];
++static void cancel_holds(void) {
++    fine_button = -1;
++    live_exit = g_start_armed = g_start_map = g_ui.start_held = 0;
++    g_fn_held = g_ui.fn_held = 0;
++    live_fn = -1;
++    trigger_down[0] = trigger_down[1] = 0;
++    for (int b=0;b<B_COUNT;b++) {
++        if (g_held[b]) mapping_pad_release(b);
++        g_held[b] = g_ui.pad_held[b] = g_hc_btn[b] = g_editor_hot_pending[b] = 0;
++    }
++}
++
+ /* FN (the handheld's FN key, TAB on a keyboard) is a layer key like SELECT:
+  * buttons pressed while it is held use the FN layer. It has no action of its
+  * own, and START is a plain button while it is held. Each source is tracked
+@@ -1352,7 +1421,9 @@ static int g_fn_src;
  static void fn_source(int src, int down) {
      int was = g_fn_held;
      g_fn_src = down ? g_fn_src | src : g_fn_src & ~src;
@@ -191,7 +361,7 @@ index c663fb1..7a2dcdd 100644
      if (g_fn_held == was) return;
      g_last_input = now_seconds();
      if (g_fn_held && g_held[B_START] && g_start_armed) g_start_used = 1;   /* START + FN is not a START tap */
-@@ -1520,7 +1577,7 @@ static void continuous(float dt) {
+@@ -1520,7 +1591,7 @@ static void continuous(float dt) {
      }
      if (g_ed.open && !g_ui.settings) {
          for (int b = 0; b < B_COUNT && !remote_library_client(); b++) {
@@ -200,7 +370,7 @@ index c663fb1..7a2dcdd 100644
                  if (g_ed.cues.mask & (1u << g_editor_hot_slot[b])) {
                      editor_hotcue_delete(g_editor_hot_slot[b]);
                      g_editor_hot_deleted[b] = 1;
-@@ -1580,7 +1637,7 @@ static void continuous(float dt) {
+@@ -1580,7 +1651,7 @@ static void continuous(float dt) {
      int deck_screen = !g_ui.settings && !g_ed.open && !g_ui.browser;
      for (int k = 0; k < 2; k++) g_ui.hc_bank[k] = deck_screen && !g_held[B_SELECT] ? hc_bank(k) : -1;
      for (int b = 0; b < B_COUNT; b++)                  /* hot cue button held 1 s: clear it */
@@ -209,7 +379,7 @@ index c663fb1..7a2dcdd 100644
              int v = g_hc_btn[b] - 1;
              deck_hotcue_clear(&g_eng.deck[v / NHOTCUES], v % NHOTCUES);
              g_hc_done[b] = 1;
-@@ -1670,7 +1727,11 @@ static void drop_path(const char *p) {
+@@ -1670,7 +1741,11 @@ static void drop_path(const char *p) {
      g_ui.browser = 1;
      ui_toast("Music folder: %d tracks", g_lib.ntracks);
  }
@@ -222,7 +392,19 @@ index c663fb1..7a2dcdd 100644
  
  /* ---- offline test mode ----------------------------------------------------
   * OD2_TEST=1 OD2_LOAD_A=file OD2_LOAD_B=file OD2_SECONDS=20
-@@ -2269,7 +2330,7 @@ int main(int argc, char **argv) {
+@@ -2240,7 +2315,10 @@ int main(int argc, char **argv) {
+     }
+     od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
+     g_start = now_seconds();
+-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    SDL_version sv; SDL_GetVersion(&sv);
++    od2_log("SDL %u.%u.%u, Solo R36S rev 2", sv.major,sv.minor,sv.patch);
++    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
+     SDL_SetHint(SDL_HINT_VIDEO_DOUBLE_BUFFER, "1");
+     /* Pad: on ROCKNIX the launcher passes the firmware's own button map
+@@ -2269,7 +2347,7 @@ int main(int argc, char **argv) {
      library_setup();
      library_open(g_music, g_cache, g_eng.rate);
  
@@ -231,35 +413,54 @@ index c663fb1..7a2dcdd 100644
      SDL_DisplayMode dm;
      int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
                    && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
-@@ -2331,7 +2392,8 @@ int main(int argc, char **argv) {
+@@ -2331,7 +2409,16 @@ int main(int argc, char **argv) {
          SDL_Event e;
          while (SDL_PollEvent(&e)) {
              switch (e.type) {
 -            case SDL_QUIT: g_quit = 1; break;
 +            case SDL_QUIT: ui_toast("Hold SELECT + START for 5s"); break;
-+            case SDL_JOYDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1; break;
++            case SDL_JOYDEVICEREMOVED:
++                if (g_joy && SDL_JoystickInstanceID(g_joy)==e.jdevice.which) {
++                    cancel_holds(); SDL_JoystickClose(g_joy); g_joy=NULL;
++                }
++                break;
++            case SDL_JOYDEVICEADDED:
++                if (!g_joy && !g_gc && (g_pad_native || !SDL_IsGameController(e.jdevice.which)))
++                    g_joy=SDL_JoystickOpen(e.jdevice.which);
++                break;
              case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
                  if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
                      (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
-@@ -2359,7 +2421,7 @@ int main(int argc, char **argv) {
+@@ -2359,7 +2446,7 @@ int main(int argc, char **argv) {
                  break;
  #endif
              case SDL_WINDOWEVENT:
 -                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) wave_cancel();
-+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { fine_button = -1; live_exit = 0; live_fn = -1; wave_cancel(); }
++                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { cancel_holds(); wave_cancel(); }
                  if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
                      wave_cancel();
                      desktop_resize(win, r, e.window.data1, e.window.data2);
-@@ -2443,7 +2505,7 @@ int main(int argc, char **argv) {
+@@ -2428,8 +2515,8 @@ int main(int argc, char **argv) {
+                 break;
+             }
+             case SDL_CONTROLLERAXISMOTION: {           /* analog triggers act as L2 / R2 */
+-                static int tr[2];
+-                if (!g_gc) break;
++                int *tr = trigger_down;
++                if (!g_gc || e.caxis.which != SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) break;
+                 int k = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : -1;
+                 if (k < 0) break;
+                 int on = tr[k] ? e.caxis.value > 8000 : e.caxis.value > 16000;
+@@ -2445,7 +2532,7 @@ int main(int argc, char **argv) {
+                 break;
+             case SDL_CONTROLLERDEVICEREMOVED:
+                 if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
+-                    SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
++                    cancel_holds(); SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
                      pad_guide_check();
                  }
                  break;
--            case SDL_CONTROLLERDEVICEREMOVED:
-+            case SDL_CONTROLLERDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1;
-                 if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
-                     SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
-                     pad_guide_check();
-@@ -2581,7 +2643,7 @@ int main(int argc, char **argv) {
+@@ -2581,7 +2668,7 @@ int main(int argc, char **argv) {
                  case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
                  case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
                  case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
@@ -268,7 +469,7 @@ index c663fb1..7a2dcdd 100644
                  case SDLK_F11:                         /* desktop: fullscreen on / off */
                      if (g_desktop && e.type == SDL_KEYDOWN)
                          SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-@@ -2600,6 +2662,19 @@ int main(int argc, char **argv) {
+@@ -2600,6 +2687,19 @@ int main(int argc, char **argv) {
          float dt = (float)(now - last); last = now;
          if (dt > 0.1f) dt = 0.1f;
          { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }

@@ -18,5 +18,6 @@ tap_key(B_Y);assert(d->loop_on);tap_key(B_L2);assert(d->loop_beats==2);tap_key(B
 tap_key(B_L1);assert(d->manual_in);d->pos+=96000;tap_key(B_R1);assert(d->loop_on);tap_key(B_Y);
 tap_key(B_START);assert(g_ui.browser);tap_key(B_B);assert(!g_ui.browser);
 assert(!g_eng.deck[1].tempo && !g_eng.deck[1].loop_on);
+press(B_UP);cancel_holds();assert(!g_held[B_UP] && fine_button==-1);press(B_START);press(B_SELECT);assert(live_exit);cancel_holds();assert(!live_exit && !g_held[B_START] && !g_held[B_SELECT]);
 printf("Role %d passed\n",k);}
 }

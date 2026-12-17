@@ -34,3 +34,11 @@ Håll SELECT + START i fem sekunder för att avsluta. Släpp för att avbryta. F
 ## Källkod
 
 GPLv3. Applicera solo.patch med git apply på [Decks4All](https://github.com/kimschultzdev/decks4all/tree/156c02ab85ed9bac9112ced0385baf60ac139557). Kör make port med Zig 0.13.0 utan aarch64-linux-gnu-gcc. Byt namnen decks4all.sh och decks4all i paketet till FickdecketSolo.sh och FickdecketSolo. Behåll binärens namn. Ersätt CONTROLS.md med den här filen. Solo-source.zip innehåller ändrad källkod. Hämta SDL2-länkbiblioteket i cross/lib från samma revision vid ombygge.
+
+## Revision 2 • ArkOS
+
+Packa upp båda objekten direkt i ports. Byt ut startskriptet och programfilerna om du uppdaterar. Säkerhetskopiera befintlig mapp först och behåll data och egen musik. Låtar kan också ligga i FickdecketSolo/music. Använd gärna uppdaterat PortMaster för knappmappning.
+
+Om starten misslyckas, se FickdecketSolo/log.txt eller ports/FickdecketSolo-error.txt. Vid saknad logg, kontrollera först att skriptet syns i Ports och ligger bredvid programmappen. Loggen visar versionsnummer, ljud, skärm och avslutskod. SDL2 2.28.5 medföljer som reserv. Vid behov kan du lägga en enda rad i FickdecketSolo/pad.conf med SOLO_SDL=bundled för att tvinga reservbiblioteket eller SOLO_SDL=system för att testa systembiblioteket. Radera raden för automatisk kontroll. OD2_PAD_DEBUG=1 visar knappkoder.
+
+Paketet använder SDL2 från projektets cross/lib med borttagen felsökningsinformation. Vid eget bygge kopieras libSDL2-2.0.so.0 till FickdecketSolo/libs med LICENSE-SDL2.txt från cross.
