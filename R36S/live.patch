@@ -35,17 +35,51 @@ index 7e43173..0db1b0b 100755
  
  ./"$BINARY" &
 diff --git a/src/main.c b/src/main.c
-index c663fb1..d8cfbd8 100644
+index c663fb1..6787f69 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -1264,7 +1264,21 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
+@@ -1264,7 +1264,55 @@ static int deck_screen_gestures(int b) {  /* 1: the press was a stick gesture */
      return 0;
  }
  
 +/* Fickdecket R36S: fail closed on interrupted holds. */
 +static int live_exit, live_fn, live_count;
 +static Uint32 exit_at, fn_at;
++static int fine_button = -1;
++static Uint32 fine_since, fine_last;
++static void fine_step(int b) {
++    int k = b == B_UP || b == B_DOWN;
++    Deck *d = &g_eng.deck[k];
++    double bpm = deck_bpm(d);
++    if (!(bpm > 0) || d->sync) {
++        fine_button = -1;
++        ui_toast(d->sync ? "Turn SYNC off first" : "No BPM grid");
++        return;
++    }
++    double delta = (b == B_RIGHT || b == B_UP ? .1 : -.1) / d->track->bpm;
++    if (fabs(d->tempo + delta) > d->range + 1e-10) {
++        fine_button = -1;
++        ui_toast("Tempo limit");
++        return;
++    }
++    deck_tempo_nudge(d,delta);
++    ui_toast("DECK %c  %.2f BPM", 'A'+k, deck_bpm(d));
++}
++static void fine_tick(Uint32 now) {
++    if (fine_button < 0) return;
++    if (!g_held[B_START] || !g_held[fine_button] || !g_start_armed ||
++        g_ui.settings || g_ed.open || g_ui.browser || g_fn_held || g_held[B_SELECT] || g_set.single) {
++        fine_button = -1; return;
++    }
++    Uint32 elapsed = now - fine_since;
++    if (elapsed >= 500 && now - fine_last >= (elapsed < 1500 ? 160u : elapsed < 3000 ? 80u : 40u)) {
++        fine_step(fine_button);
++        fine_last = now;
++    }
++}
  static void press(int b) {
++    if (fine_button == b) return;
++    fine_button = -1;
 +    if (b == B_SELECT || b == B_START) {
 +        if (g_held[b]) return;
 +        if (g_held[b == B_SELECT ? B_START : B_SELECT]) {
@@ -60,7 +94,7 @@ index c663fb1..d8cfbd8 100644
      Deck *A = &g_eng.deck[0], *B = &g_eng.deck[1];
      g_last_input = now_seconds();
      g_held[b] = 1; g_ui.pad_held[b] = 1; g_down_at[b] = g_repeat_at[b] = SDL_GetTicks();
-@@ -1275,7 +1289,6 @@ static void press(int b) {
+@@ -1275,7 +1323,6 @@ static void press(int b) {
       * releasing START cannot accidentally dispatch its plain BROWSE action. */
      if (b != B_START && b != B_SELECT && g_held[B_START] && g_start_armed) g_start_used = 1;
      if (b == B_SELECT) { if (!g_ui.settings && !g_ed.open && !g_ui.browser) select_gestures(); return; }
@@ -68,10 +102,17 @@ index c663fb1..d8cfbd8 100644
      if (g_ui.settings) { settings_press(b); return; }
      if (g_ed.open) {
          /* Grid Editor uses the same tap/hold START gesture as the deck. Do not
-@@ -1301,18 +1314,26 @@ static void press(int b) {
+@@ -1301,18 +1348,34 @@ static void press(int b) {
      /* the deck screen: whatever the mapping says (the default is the original layout) */
      if (b == B_START && !g_held[B_SELECT] && !g_fn_held) { g_start_armed = 1; g_start_used = 0; return; }
      int layer = g_held[B_SELECT] ? LAYER_SELECT : g_fn_held ? LAYER_FN : g_held[B_START] && g_start_armed ? LAYER_START : LAYER_PLAIN;
++    if (layer == LAYER_START && !g_set.single &&
++        (b == B_LEFT || b == B_RIGHT || b == B_UP || b == B_DOWN)) {
++        fine_button = b;
++        fine_since = fine_last = SDL_GetTicks();
++        fine_step(b);
++        return;
++    }
 +    /* R36S double deck: each shoulder pair sets its own manual loop. */
 +    if (layer == LAYER_START && g_set.single == 0 &&
 +        (b == B_L1 || b == B_L2 || b == B_R1 || b == B_R2)) {
@@ -85,6 +126,7 @@ index c663fb1..d8cfbd8 100644
  }
  
  static void release(int b) {
++    if (b == B_START || b == fine_button) fine_button = -1;
 +    live_exit = 0;
      g_last_input = now_seconds();
      g_held[b] = 0; g_ui.pad_held[b] = 0;
@@ -96,7 +138,7 @@ index c663fb1..d8cfbd8 100644
              (float)g_editor_hot_slot[b]);
          else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
          g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
-@@ -1352,7 +1373,9 @@ static int g_fn_src;
+@@ -1352,7 +1415,9 @@ static int g_fn_src;
  static void fn_source(int src, int down) {
      int was = g_fn_held;
      g_fn_src = down ? g_fn_src | src : g_fn_src & ~src;
@@ -107,7 +149,7 @@ index c663fb1..d8cfbd8 100644
      if (g_fn_held == was) return;
      g_last_input = now_seconds();
      if (g_fn_held && g_held[B_START] && g_start_armed) g_start_used = 1;   /* START + FN is not a START tap */
-@@ -1520,7 +1543,7 @@ static void continuous(float dt) {
+@@ -1520,7 +1585,7 @@ static void continuous(float dt) {
      }
      if (g_ed.open && !g_ui.settings) {
          for (int b = 0; b < B_COUNT && !remote_library_client(); b++) {
@@ -116,7 +158,7 @@ index c663fb1..d8cfbd8 100644
                  if (g_ed.cues.mask & (1u << g_editor_hot_slot[b])) {
                      editor_hotcue_delete(g_editor_hot_slot[b]);
                      g_editor_hot_deleted[b] = 1;
-@@ -1580,7 +1603,7 @@ static void continuous(float dt) {
+@@ -1580,7 +1645,7 @@ static void continuous(float dt) {
      int deck_screen = !g_ui.settings && !g_ed.open && !g_ui.browser;
      for (int k = 0; k < 2; k++) g_ui.hc_bank[k] = deck_screen && !g_held[B_SELECT] ? hc_bank(k) : -1;
      for (int b = 0; b < B_COUNT; b++)                  /* hot cue button held 1 s: clear it */
@@ -125,7 +167,7 @@ index c663fb1..d8cfbd8 100644
              int v = g_hc_btn[b] - 1;
              deck_hotcue_clear(&g_eng.deck[v / NHOTCUES], v % NHOTCUES);
              g_hc_done[b] = 1;
-@@ -2269,7 +2292,7 @@ int main(int argc, char **argv) {
+@@ -2269,7 +2334,7 @@ int main(int argc, char **argv) {
      library_setup();
      library_open(g_music, g_cache, g_eng.rate);
  
@@ -134,35 +176,35 @@ index c663fb1..d8cfbd8 100644
      SDL_DisplayMode dm;
      int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
                    && strcmp(SDL_GetCurrentVideoDriver(), "dummy");
-@@ -2331,7 +2354,8 @@ int main(int argc, char **argv) {
+@@ -2331,7 +2396,8 @@ int main(int argc, char **argv) {
          SDL_Event e;
          while (SDL_PollEvent(&e)) {
              switch (e.type) {
 -            case SDL_QUIT: g_quit = 1; break;
 +            case SDL_QUIT: ui_toast("Hold SELECT + START for 5s"); break;
-+            case SDL_JOYDEVICEREMOVED: live_exit = 0; live_fn = -1; break;
++            case SDL_JOYDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1; break;
              case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
                  if (e.tfinger.touchId != SDL_MOUSE_TOUCHID && e.tfinger.windowID == SDL_GetWindowID(win) &&
                      (g_touch || SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)) {
-@@ -2359,7 +2383,7 @@ int main(int argc, char **argv) {
+@@ -2359,7 +2425,7 @@ int main(int argc, char **argv) {
                  break;
  #endif
              case SDL_WINDOWEVENT:
 -                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) wave_cancel();
-+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { live_exit = 0; live_fn = -1; wave_cancel(); }
++                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { fine_button = -1; live_exit = 0; live_fn = -1; wave_cancel(); }
                  if (e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED && g_desktop && e.window.windowID==SDL_GetWindowID(win)) {
                      wave_cancel();
                      desktop_resize(win, r, e.window.data1, e.window.data2);
-@@ -2443,7 +2467,7 @@ int main(int argc, char **argv) {
+@@ -2443,7 +2509,7 @@ int main(int argc, char **argv) {
                      pad_guide_check();
                  }
                  break;
 -            case SDL_CONTROLLERDEVICEREMOVED:
-+            case SDL_CONTROLLERDEVICEREMOVED: live_exit = 0; live_fn = -1;
++            case SDL_CONTROLLERDEVICEREMOVED: fine_button = -1; live_exit = 0; live_fn = -1;
                  if (g_gc && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_gc))) {
                      SDL_GameControllerClose(g_gc); g_gc = NULL; ui_toast("Gamepad disconnected");
                      pad_guide_check();
-@@ -2581,7 +2605,7 @@ int main(int argc, char **argv) {
+@@ -2581,7 +2647,7 @@ int main(int argc, char **argv) {
                  case SDLK_RETURN: b = B_START; break; case SDLK_LSHIFT: b = B_SELECT; break;
                  case SDLK_z: b = B_L3; break; case SDLK_m: b = B_R3; break;
                  case SDLK_TAB: fn_source(FN_KEYBOARD, e.type == SDL_KEYDOWN); break;
@@ -171,10 +213,11 @@ index c663fb1..d8cfbd8 100644
                  case SDLK_F11:                         /* desktop: fullscreen on / off */
                      if (g_desktop && e.type == SDL_KEYDOWN)
                          SDL_SetWindowFullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-@@ -2600,6 +2624,18 @@ int main(int argc, char **argv) {
+@@ -2600,6 +2666,19 @@ int main(int argc, char **argv) {
          float dt = (float)(now - last); last = now;
          if (dt > 0.1f) dt = 0.1f;
          { int fn = plat_fn_poll(); if (fn >= 0) fn_source(FN_DEVICE, fn); }
++        fine_tick(SDL_GetTicks());
 +        fn_source(0,0);
 +        if (live_exit && g_held[B_START] && g_held[B_SELECT]) {
 +            Uint32 ms = SDL_GetTicks() - exit_at;

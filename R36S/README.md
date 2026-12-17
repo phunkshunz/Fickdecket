@@ -26,3 +26,7 @@ Håll SELECT + START i fem sekunder för att avsluta. Släpp tidigare för att a
 ## Källkod
 
 [Decks4All](https://github.com/kimschultzdev/decks4all/tree/156c02ab85ed9bac9112ced0385baf60ac139557), GPLv3, med ändringar i live.patch. Bygg från den revisionen med git apply live.patch och make port med Zig 0.13.0 utan installerad aarch64-linux-gnu-gcc. Byt namn på decks4all.sh och katalogen decks4all till FickdecketLive.sh och FickdecketLive. Behåll binärens namn.
+
+## Finjustera speltempot i Double Deck
+
+Håll START först. Tryck ← eller → för −0,1 eller +0,1 BPM på A. Tryck ↓ eller ↑ för −0,1 eller +0,1 BPM på B. Håll riktningen i minst 0,5 s för repetition. Hastigheten ökar efter 1,5 s och 3 s. Släpp riktningen eller START för att stoppa. Kräver analyserat BPM och avstängd SYNC på valt däck. Ändrar inte låtens sparade beatgrid.
