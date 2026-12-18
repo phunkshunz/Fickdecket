@@ -18,6 +18,7 @@ s2(1); browse(2,1)     # move
 btn(3,0x0B,0x08)       # LOAD A
 browse(4,1); browse(4,1); browse(4,1)
 btn(5,0x0B,0x04)       # LOAD B
+steps.append("6:wait=1500")   # let both tracks finish loading
 btn(7,0x0D,0x10)       # PLAY A
 btn(7,0x0C,0x10)       # PLAY B
 btn(8,0x0C,0x40)       # SYNC B

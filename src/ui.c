@@ -4088,12 +4088,14 @@ static void draw_bus(int y){
  surface(0,y,SCREEN_W,MIX_H);
  for(int k=0;k<2;k++){
   Deck*d=&g_eng.deck[k];
-  int x=k*SCREEN_W/2+8,w=SCREEN_W/2-16;
+  int x=k?SCREEN_W/2+34:8,w=SCREEN_W/2-42;
   for(int c=0;c<2;c++)for(int i=0;i<28;i++){
    col(d->meters[c]*28>i?(i<20?GOOD:i<25?CUEC:BARC):LINE);
    fill(x+i*w/28,y+2+c*10,(i+1)*w/28-i*w/28-2,8);
   }
  }
+ int s2=mapping_s2_status();                       /* PHKNZ: S2 lit when it plays master + cue */
+ text_c(F_BOLD,17,SCREEN_W/2,y+1,s2==2?LOOPC:s2?TEXT:FAINT,s2?"S2":"--");
 }
 
 static void draw_double_deck(void) {

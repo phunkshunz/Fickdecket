@@ -278,6 +278,8 @@ static void s2_event(const uint8_t *p, int n) {
     else if (p[0] == 2 && n >= 51) s2_report2(p);
 }
 
+int mapping_s2_status(void) { return s2fd < 0 ? 0 : (g_eng.out_mode == OUT_QUAD && g_eng.out_channels >= 4) ? 2 : 1; }
+
 /* test hook (OD2_SCRIPT "s2=01 00 ...") */
 void mapping_s2_inject(const uint8_t *p, int n) {
     if (s2_xfader < 0) { s2_xfader = s2_env("PHKNZ_S2_XFADER", 0); s2_pitch_inv = s2_env("PHKNZ_S2_PITCH_INVERT", 0); }
@@ -338,5 +340,6 @@ static int s2_poll(void) {
 }
 #else
 static int s2_poll(void) { return 0; }
+int mapping_s2_status(void) { return 0; }
 void mapping_s2_inject(const uint8_t *p, int n) { (void)p; (void)n; }
 #endif

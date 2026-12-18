@@ -722,6 +722,7 @@ extern MidiBind g_midi_map[NACT];
 void mix_load(int k);
 void mapping_s2_inject(const unsigned char *p, int n);
 void browser_key(int b);
+int mapping_s2_status(void);
 extern float    g_midi_fx[2];                             /* MIDI FX knobs, -1..1 */
 const char *action_name(int act);
 int         action_deck(int act);                         /* 0 A, 1 B, -1 neither */
