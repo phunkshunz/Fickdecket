@@ -1,0 +1,30 @@
+name: PHKNZ DJ pocket
+on:
+  push:
+    branches: [pocket]
+    tags: ['pocket-*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsdl2-dev zip python3-numpy
+          pip install --break-system-packages ziglang==0.13.0
+      - name: Test on this machine (simulated S2 MK1)
+        run: make host && test/s2_test.sh
+      - name: Build for R36S (ARM64, ArkOS)
+        run: make pocket
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PHKNZ-DJ-pocket
+          path: dist/PHKNZ-DJ-pocket.zip
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/pocket-')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PHKNZ-DJ-pocket.zip

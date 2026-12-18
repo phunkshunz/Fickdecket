@@ -1,0 +1,112 @@
+#!/bin/bash
+# PHKNZ DJ pocket 7 -- one R36S, two decks, Traktor Kontrol S2 MK1 (or Launch Control MK1)
+solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+solo_dir="$solo_root/PHKNZ-DJ-pocket"
+if [ ! -d "$solo_dir" ]; then
+    echo "Missing folder $solo_dir. Extract both items next to each other." > "$solo_root/PHKNZ-DJ-pocket-error.txt"
+    exit 1
+fi
+exec >"$solo_dir/log.txt" 2>&1 || exit 1
+echo "PHKNZ DJ pocket 7 | $(date) | $(uname -m)"
+echo "Location: $solo_dir"
+getconf GNU_LIBC_VERSION || true
+solo_bin="$solo_dir/decks4all.aarch64"
+if [ ! -s "$solo_bin" ]; then echo "Missing binary: $solo_bin"; exit 1; fi
+XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+for controlfolder in /opt/system/Tools/PortMaster /opt/tools/PortMaster "$XDG_DATA_HOME/PortMaster" "$solo_root/PortMaster" /roms/ports/PortMaster /roms2/ports/PortMaster; do
+    [ -r "$controlfolder/control.txt" ] || continue
+    echo "PortMaster: $controlfolder"
+    source "$controlfolder/control.txt"
+    [ ! -r "$controlfolder/mod_${CFW_NAME}.txt" ] || source "$controlfolder/mod_${CFW_NAME}.txt"
+    if type get_controls >/dev/null 2>&1; then get_controls; fi
+    break
+done
+GAMEDIR="$solo_dir"
+BINARY=decks4all.aarch64
+cd "$GAMEDIR" || exit 1
+echo "CFW=$CFW_NAME $CFW_VERSION device=$DEVICE_NAME arch=$DEVICE_ARCH"
+if [ -n "$sdl_controllerconfig" ]; then export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"; fi
+if [ -f pad.conf ]; then set -a; source ./pad.conf; set +a; fi
+export OD2_DATA="$GAMEDIR/data"
+mkdir -p "$OD2_DATA" || exit 1
+export OD2_RES=640x480 OD2_FULLSCREEN=1 OD2_DESKTOP=0
+if [ -z "$OD2_MUSIC" ]; then
+    for folder in "$solo_root/../music" "$GAMEDIR/music" /roms2/music /roms/music; do
+        [ -d "$folder" ] || continue
+        if [ -n "$(find "$folder" -type f ! -name '._*' \( -iname '*.wav' -o -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.aif*' -o -iname '*.ogg' \) -print -quit)" ]; then
+            OD2_MUSIC="$(cd "$folder" && pwd -P)"; break
+        fi
+    done
+fi
+export OD2_MUSIC="${OD2_MUSIC:-$GAMEDIR/music}"
+echo "Music: $OD2_MUSIC"
+chmod +x "$solo_bin" 2>/dev/null || true
+if type pm_platform_helper >/dev/null 2>&1; then pm_platform_helper "$solo_bin"; fi
+# Use firmware SDL when it supplies all imported functions. Override in pad.conf.
+if [ -z "$SOLO_SDL" ]; then
+    SOLO_SDL=bundled
+    if command -v ldd >/dev/null; then
+        check="$(ldd -r "$solo_bin" 2>&1)"
+        echo "$check"
+        if [[ "$check" == *libSDL2* && "$check" != *"not found"* && "$check" != *"undefined symbol"* ]]; then SOLO_SDL=system; fi
+    fi
+fi
+echo "SDL=$SOLO_SDL video=$SDL_VIDEODRIVER audio=$SDL_AUDIODRIVER"
+if [ "$SOLO_SDL" = bundled ]; then
+    export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+# Only touch a dedicated boolean speaker switch. Never mute Master or PCM.
+speaker_restore() {
+    if [ -n "${speaker_ctl:-}" ]; then
+        amixer -c "$speaker_card" cset "$speaker_ctl" "$speaker_old" || echo "Speaker restore failed"
+    fi
+}
+unset speaker_ctl
+speaker_card="${PHKNZ_CARD:-0}"
+if grep -qx 'speaker_off = 1' "$OD2_DATA/settings.conf" 2>/dev/null; then
+    export PHKNZ_SPEAKER=unavailable
+    for name in "Speaker Playback Switch" "Speaker Switch" "SPK Playback Switch" "SPK Switch" "Speaker" "SPK"; do
+        ctl="name='$name'"
+        info=$(LC_ALL=C amixer -c "$speaker_card" cget "$ctl" 2>/dev/null) || continue
+        [[ "$info" == *type=BOOLEAN* ]] || continue
+        speaker_old=$(echo "$info" | sed -n 's/^ *: values=//p')
+        [[ "$speaker_old" =~ ^(on|off)(,(on|off))*$ ]] || continue
+        if amixer -c "$speaker_card" cset "$ctl" off; then
+            speaker_ctl="$ctl"
+            true  # restored by the EXIT trap below
+            export PHKNZ_SPEAKER=muted
+            break
+        fi
+    done
+    echo "PHKNZ speaker $PHKNZ_SPEAKER"
+fi
+# Traktor Kontrol S2 MK1 (17cc:1101): the app reads its knobs and lights its
+# lamps through /dev/hidrawN, which is root-only on ArkOS. Open the S2's node
+# (only that one) now and whenever it is plugged in while the app runs.
+s2_allow() {
+    for u in /sys/class/hidraw/hidraw*/device/uevent; do
+        [ -r "$u" ] || continue
+        grep -qi 'HID_ID=0003:000017CC:00001101' "$u" || continue
+        node="/dev/$(basename "$(dirname "$(dirname "$u")")")"
+        [ -r "$node" ] && [ -w "$node" ] && continue
+        if [ -n "$ESUDO" ]; then $ESUDO chmod 666 "$node"; elif [ "$(id -u)" = 0 ]; then chmod 666 "$node"; else sudo -n chmod 666 "$node"; fi \
+            && echo "S2: $node opened for the app" || echo "S2: could not open $node (no root)"
+    done
+}
+s2_allow
+( while sleep 2; do s2_allow; done ) >/dev/null 2>&1 &
+s2_watch=$!
+trap 'kill $s2_watch 2>/dev/null; speaker_restore 2>/dev/null' EXIT
+if [ -x "$solo_bin" ]; then
+    "$solo_bin"
+    status=$?
+elif [ -x /lib/ld-linux-aarch64.so.1 ]; then
+    /lib/ld-linux-aarch64.so.1 "$solo_bin"
+    status=$?
+else
+    echo "No executable permission or ARM64 loader"; status=126
+fi
+kill $s2_watch 2>/dev/null
+echo "PHKNZ DJ pocket exit=$status"
+if type pm_finish >/dev/null 2>&1; then pm_finish; fi
+exit "$status"
