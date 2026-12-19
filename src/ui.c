@@ -3918,13 +3918,16 @@ static void track_header(int side,int role,int height) {
     col(local?dc:LINE); fill(x,height-2,end-x,2);
 }
 
-static void pocket_status(const Deck *d,int w,int u){
-    static int pct=-1;
+/* PHKNZ: battery percent (-1 unknown) and whether it is charging, read every 15 s */
+static int battery_info(int *charging){
+    static int pct=-1,chg=0;
     static Uint32 checked;
     Uint32 now=SDL_GetTicks();
     if(!checked || now-checked>=15000){
         checked=now;
-        if(SDL_GetPowerInfo(NULL,&pct)==SDL_POWERSTATE_UNKNOWN) pct=-1;
+        SDL_PowerState ps=SDL_GetPowerInfo(NULL,&pct);
+        chg=ps==SDL_POWERSTATE_CHARGING||ps==SDL_POWERSTATE_CHARGED;
+        if(ps==SDL_POWERSTATE_UNKNOWN) pct=-1;
         if(pct<0){
             const char *names[]={"battery","rk817-battery","rk818-battery","BAT0"};
             for(int i=0;i<4;i++){
@@ -3932,10 +3935,29 @@ static void pocket_status(const Deck *d,int w,int u){
                 FILE *f=fopen(path,"r");
                 if(!f)continue;
                 int v;int valid=fscanf(f,"%d",&v)==1 && v>=0 && v<=100;
-                fclose(f);if(valid){pct=v;break;}
+                fclose(f);
+                if(!valid)continue;
+                pct=v;
+                snprintf(path,sizeof path,"/sys/class/power_supply/%s/status",names[i]);
+                char st[32]="";if((f=fopen(path,"r"))){if(!fgets(st,sizeof st,f))st[0]=0;fclose(f);}
+                chg=!strncmp(st,"Charging",8)||!strncmp(st,"Full",4);
+                break;
             }
         }
+        if(getenv("OD2_FAKE_BATTERY")){pct=atoi(getenv("OD2_FAKE_BATTERY"));chg=0;}
+        /* warn once at 20 % and once at 10 % on the way down */
+        static int warned=100;
+        if(pct>=0&&!chg){
+            if(pct<=10&&warned>10){warned=10;ui_toast("BATTERI %d%%  --  KOPPLA IN LADDAREN NU",pct);}
+            else if(pct<=20&&warned>20){warned=20;ui_toast("BATTERI %d%%  --  dags att ladda",pct);}
+        } else if(chg) warned=100;
     }
+    if(charging)*charging=chg;
+    return pct;
+}
+
+static void pocket_status(const Deck *d,int w,int u){
+    int pct=battery_info(NULL);
     int x=w*68/100,span=w-x;
     char battery[16]="--%";
     if(pct>=0)snprintf(battery,sizeof battery,"%d%%",pct);
@@ -4088,14 +4110,19 @@ static void draw_bus(int y){
  surface(0,y,SCREEN_W,MIX_H);
  for(int k=0;k<2;k++){
   Deck*d=&g_eng.deck[k];
-  int x=k?SCREEN_W/2+34:8,w=SCREEN_W/2-42;
+  int x=k?SCREEN_W/2+58:8,w=SCREEN_W/2-66;
   for(int c=0;c<2;c++)for(int i=0;i<28;i++){
    col(d->meters[c]*28>i?(i<20?GOOD:i<25?CUEC:BARC):LINE);
    fill(x+i*w/28,y+2+c*10,(i+1)*w/28-i*w/28-2,8);
   }
  }
  int s2=mapping_s2_status();                       /* PHKNZ: S2 lit when it plays master + cue */
- text_c(F_BOLD,17,SCREEN_W/2,y+1,s2==2?LOOPC:s2?TEXT:FAINT,s2?"S2":"--");
+ text_c(F_BOLD,15,SCREEN_W/2-26,y+3,s2==2?LOOPC:s2?TEXT:FAINT,s2?"S2":"--");
+ int chg=0,pct=battery_info(&chg);                 /* PHKNZ: battery, red and blinking when low */
+ char b[16];if(pct>=0)snprintf(b,sizeof b,"%d%%%s",pct,chg?"+":"");else snprintf(b,sizeof b,"--%%");
+ int low=pct>=0&&pct<=20&&!chg;
+ if(low&&(SDL_GetTicks()/500)%2){col((Col){189,24,31,255});fill(SCREEN_W/2-4,y+2,48,MIX_H-4);}
+ text_c(F_BOLD,15,SCREEN_W/2+20,y+3,low?WHITE_:chg?GOOD:TEXT,b);
 }
 
 static void draw_double_deck(void) {
