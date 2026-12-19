@@ -4117,7 +4117,10 @@ static void draw_bus(int y){
   }
  }
  int s2=mapping_s2_status();                       /* PHKNZ: S2 lit when it plays master + cue */
- text_c(F_BOLD,15,SCREEN_W/2-26,y+3,s2==2?LOOPC:s2?TEXT:FAINT,s2?"S2":"--");
+ if(rec_active()){                                 /* PHKNZ: REC replaces the S2 tag while recording */
+  if((SDL_GetTicks()/600)%2){col((Col){189,24,31,255});fill(SCREEN_W/2-48,y+2,44,MIX_H-4);}
+  text_c(F_BOLD,15,SCREEN_W/2-26,y+3,WHITE_,"REC");
+ } else text_c(F_BOLD,15,SCREEN_W/2-26,y+3,s2==2?LOOPC:s2?TEXT:FAINT,s2?"S2":"--");
  int chg=0,pct=battery_info(&chg);                 /* PHKNZ: battery, red and blinking when low */
  char b[16];if(pct>=0)snprintf(b,sizeof b,"%d%%%s",pct,chg?"+":"");else snprintf(b,sizeof b,"--%%");
  int low=pct>=0&&pct<=20&&!chg;

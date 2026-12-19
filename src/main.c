@@ -1976,6 +1976,11 @@ static void run_cmd(const char *c) {
     else if (IS("mono")) { g_set.master_mono = (int)v; g_eng.master_mono = (int)v; }
     else if (IS("subsel")) g_ui.sub_sel = (int)v;
     else if (IS("sub")) { g_ui.sub = (int)v; g_ui.sub_sel = 0; }
+    else if (IS("phknz")) od2_log("phknz: A reso %.2f echo %.2f div %.2f | B reso %.2f echo %.2f div %.2f | rec %d %s",
+        g_eng.deck[0].fx_reso, g_eng.deck[0].fx_echo, g_eng.deck[0].fx[2].knob_div,
+        g_eng.deck[1].fx_reso, g_eng.deck[1].fx_echo, g_eng.deck[1].fx[2].knob_div, rec_active(), rec_clock());
+    else if (IS("rec")) rec_start();
+    else if (IS("recstop")) rec_stop();
     else if (IS("crash")) { od2_log("test: crash"); fflush(NULL); _exit(134); }   /* crash-guard test */
     else if (!strncmp(c, "s2=", 3)) {                 /* s2=01 00 ..: one S2 MK1 HID report in hex */
         uint8_t mb[64]; int mn = 0; const char *p = c + 3;
@@ -2184,6 +2189,7 @@ static int run_test(void) {
     if (arr) { char h[44] = {0}; fwrite(h, 1, 44, arr); }
     float buf[512 * 2]; int16_t s16[512 * 2];
     double t = 0, next_log = 0; int ci = 0; long frames_out = 0; int silent_blocks = 0, playing_blocks = 0;
+    rec_init(g_data);
     session_restore();
     while (t < dur) {
         while (ci < nc && cmds[ci].t <= t) run_cmd(cmds[ci++].c);
@@ -2197,6 +2203,7 @@ static int run_test(void) {
         mapping_midi_poll();
         static int was_playing[2];
         engine_render(buf, 512);
+        rec_push(buf, 512);
         for (int k = 0; k < 2; k++) {              /* phase at the moment a deck starts */
             Deck *d = &g_eng.deck[k], *o = &g_eng.deck[!k];
             if (d->playing && !was_playing[k] && o->playing && deck_bpm(d) > 0 && deck_bpm(o) > 0) {
@@ -2252,6 +2259,7 @@ static int run_test(void) {
     }
     library_close();
     guide_clear();
+    rec_stop();
     session_clean();
     engine_close();
     return 0;
@@ -2440,6 +2448,7 @@ int main(int argc, char **argv) {
     double last = now_seconds(), fps_t = last, next_frame = last; int frames = 0;
     double work_acc = 0; int work_n = 0;
     double next_mem = last + 15;
+    rec_init(g_data);
     session_restore();                                 /* PHKNZ: after a crash, the same set again */
     while (!g_quit) {
         SDL_Event e;
@@ -2814,6 +2823,7 @@ int main(int argc, char **argv) {
     }
     dvs_quit();
     link_stop();
+    rec_stop();                                        /* close the recording properly */
     session_clean();                                   /* normal quit: nothing to put back */
     od2_log("quit");
     if (g_ui.sub == 1) mapping_save();

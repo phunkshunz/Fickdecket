@@ -14,6 +14,8 @@ grep -q "state: A play 1 .* B play 1 keylock 1 sync 1 .* pfl 1" build/s2.log || 
 grep -q "vols: A 1.000 B 0.4" build/s2.log || { echo "FAIL: faders"; grep vols: build/s2.log; exit 1; }
 grep -q "midi_fx -0.7" build/s2.log || { echo "FAIL: filter knob"; exit 1; }
 [ "$(grep -c '^.*load: ' build/s2.log)" -ge 2 ] || { echo "FAIL: loading"; exit 1; }
+grep -q "phknz: A reso 0.8[0-9] echo 0.6[0-9] div 0.50" build/s2.log || { echo "FAIL: FX knobs"; grep phknz: build/s2.log; exit 1; }
+grep -q "rec: closed" build/s2.log && ls build/s2td/recordings/PHKNZ-*.wav >/dev/null || { echo "FAIL: REC"; exit 1; }
 python3 - <<'PY'
 d=open('build/s2led.bin','rb').read()[-63:]
 assert d[0]==0x80, 'report id'

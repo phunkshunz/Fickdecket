@@ -29,6 +29,13 @@ w(0x27,1000); s2(9)    # A LOW eq down
 w(0x2D,2000); s2(9)    # B volume fader down  (pickup from full)
 for _ in range(10):
     r1[0x01]=(r1[0x01]+3)&255; s1(10)   # jog A nudge
+btn(8,0x09,0x01)       # FX button 3 A = REC start
+w(0x07,3500); s2(9)    # FX knob 2 A = resonance
+w(0x05,2500); s2(9)    # FX knob 3 A = echo
+btn(9,0x09,0x02)       # FX button 2 A = echo time -> 1/2
+r1[0x0D]|=0x80; s1(12); btn(12,0x09,0x01); r1[0x0D]&=~0x80; s1(12)   # SHIFT + REC = stop
+steps.append("11:phknz")
 steps.append("11:state"); steps.append("11:vols"); steps.append("11:fxstate"); steps.append("11:eqstate"); steps.append("11:hclog")
-steps.append(f"12:shot={sys.argv[1]}")
+steps.append(f"11.5:shot={sys.argv[1]}")
+steps.append("12.5:phknz")
 print(",".join(steps))

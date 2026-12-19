@@ -31,15 +31,18 @@ typedef struct {
     int rencb;                                       /* report 2: right enc low nibble */
     /* lamps (output report 0x80) */
     int l_play, l_cue, l_sync, l_shift, l_pad_g[4], l_pad_b[4], l_in, l_out, l_reset, l_pfl, l_samples, l_loaded, l_vu, l_peak, l_fx;
+    int fx2, fx3, fxbtn2, fxbtn3, l_fx2, l_fx3;      /* FX knobs 2-3 (resonance, echo), FX buttons 2-3 (echo time, REC) */
 } S2Side;
 
 static const S2Side S2[2] = {
     { 0x0D,0x80,0x40,0x20,0x10,{0x08,0x04,0x02,0x01}, 0x09,0x40,0x20,0x10,0x80, 0x08,0x02, 0x01,0x02,0x04,
       0x09,0x04, 0x01, 0x0F,0x2B,{0x11,0x25,0x27},0x09, 0x01, 0x02,
-      0x03,0x07,0x04,0x08,{0x0C,0x0B,0x0A,0x09},{0x10,0x0F,0x0E,0x0D},0x02,0x05,0x06,0x20,0x35,0x1F,0x15,0x01,0x1B },
+      0x03,0x07,0x04,0x08,{0x0C,0x0B,0x0A,0x09},{0x10,0x0F,0x0E,0x0D},0x02,0x05,0x06,0x20,0x35,0x1F,0x15,0x01,0x1B,
+      0x07,0x05,0x02,0x01,0x1A,0x19 },
     { 0x0C,0x80,0x40,0x20,0x10,{0x08,0x04,0x02,0x01}, 0x0B,0x40,0x20,0x10,0x80, 0x04,0x01, 0x10,0x20,0x40,
       0x0A,0x40, 0x05, 0x1F,0x2D,{0x21,0x23,0x29},0x19, 0x03, 0x04,
-      0x23,0x27,0x24,0x28,{0x2C,0x2B,0x2A,0x29},{0x30,0x2F,0x2E,0x2D},0x22,0x21,0x26,0x1D,0x34,0x1E,0x11,0x25,0x38 },
+      0x23,0x27,0x24,0x28,{0x2C,0x2B,0x2A,0x29},{0x30,0x2F,0x2E,0x2D},0x22,0x21,0x26,0x1D,0x34,0x1E,0x11,0x25,0x38,
+      0x17,0x15,0x20,0x10,0x37,0x36 },
 };
 enum { S2_BROWSE_PRESS = 0x08, S2_BROWSE = 0x02, S2_XFADER = 0x2F, S2_CUEMIX = 0x31, S2_OUT_LEN = 0x3E };
 
@@ -161,6 +164,14 @@ static void s2_report1(const uint8_t *p) {
         if (s2_edge(p, o, s->loopb, s->pfl) > 0) pfl_toggle(k);
         if (s2_edge(p, o, 0x0B, s->samples) > 0) eq_kill(k, 2);
         if (s2_edge(p, o, s->fxb, s->fxbtn) > 0) deck_hpf_toggle(d);
+        if (s2_edge(p, o, s->fxb, s->fxbtn2) > 0) {                       /* echo time: 3/4 -> 1/2 -> 1 -> 1/4 beat */
+            static const float divs[4] = { .75f, .5f, 1.f, .25f }; static const char *nm[4] = { "3/4", "1/2", "1", "1/4" };
+            int i = 0; while (i < 4 && fabsf(divs[i] - d->fx[2].knob_div) > .01f) i++;
+            i = (i + 1) % 4; d->fx[2].knob_div = divs[i]; ui_toast("%c  ECHO %s BEAT", 'A' + k, nm[i]);
+        }
+        if (s2_edge(p, o, s->fxb, s->fxbtn3) > 0) {                       /* REC: press starts, SHIFT + press stops */
+            if (!rec_active()) rec_start(); else if (sh) rec_stop(); else ui_toast("REC %s  --  SHIFT + REC STOPPAR", rec_clock());
+        }
         if (s2_edge(p, o, 0x0E, s->gpress) > 0) gain_step(k, 0);
         if (s2_edge(p, o, 0x0E, s->rpress) > 0) { if (sh) deck_reloop(d); else deck_loop_toggle(d); }
         if (s2_edge(p, o, 0x0E, s->lpress) > 0) action_down(ACT_QUANTIZE);
@@ -195,6 +206,12 @@ static void s2_report2(const uint8_t *p) {
         if (re && abs(re) <= 4) for (int j = 0; j < abs(re); j++) deck_loop_scale(d, re > 0 ? 2.f : .5f);
 
         /* pots */
+        for (int j = 0; j < 2; j++) {                                    /* FX knob 2 = resonance, 3 = echo */
+            int off = j ? s->fx3 : s->fx2, raw = s2_word(p, off);
+            if (raw > 4095 || abs(raw - s2_word(o, off)) < 12) continue;
+            float v = s2_norm(raw);
+            if (j) d->fx_echo = v < .03f ? 0 : v; else d->fx_reso = v < .03f ? 0 : v;
+        }
         int offs[6] = { s->vol, s->eq[0], s->eq[1], s->eq[2], s->rate, s->fx1 };
         for (int i = 0; i < 6; i++) {
             int raw = s2_word(p, offs[i]), old = s2_word(o, offs[i]);
@@ -258,6 +275,8 @@ static void s2_lamps(void) {
         s2_led_set(s->l_samples, d->eq_kill[2]);
         s2_led_set(s->l_loaded, loaded);
         s2_led_set(s->l_fx, d->hpf_lock);
+        s2_led_set(s->l_fx2, d->fx_echo > 0);
+        s2_led_set(s->l_fx3, rec_active() && blink);
         float vu = g_ui.vu[k] * (d->volume > 0 ? 1 : 0);
         for (int i = 0; i < 4; i++) s2_led_set(s->l_vu + i, vu > (i + 1) * .2f);
         s2_led_set(s->l_peak, vu > .98f);

@@ -90,7 +90,9 @@ static void run_filter(FxSlot *s, int hp, float *buf, int n, int rate) {
     float fc = s->f_cut, nyq = rate * 0.45f; if (fc > nyq) fc = nyq;
     float g = fast_tanpif(fc / rate);
     /* two stages: Q 0.54 and Q 1.5 -- Butterworth-ish with a little bite */
-    const float K[2] = { 1.85f, 0.66f };
+    /* PHKNZ: resonance pulls the second stage from Q 1.5 up to about Q 11 */
+    const float K[2] = { 1.85f, 0.66f - 0.57f * clampf(s->reso, 0, 1) };
+    float comp = 1.f - 0.45f * clampf(s->reso, 0, 1);    /* keep the peak from clipping */
     float A1[2], A2[2], A3[2];
     for (int st = 0; st < 2; st++) { A1[st] = 1.f / (1.f + g * (g + K[st])); A2[st] = g * A1[st]; A3[st] = g * A2[st]; }
     float fade0 = s->f_fade, fade1 = a > 0.88f ? 1.f - (a - 0.88f) / 0.12f : 1.f;
@@ -108,7 +110,7 @@ static void run_filter(FxSlot *s, int hp, float *buf, int n, int rate) {
                 ic[0] = 2 * v1 - ic[0]; ic[1] = 2 * v2 - ic[1];
                 x = hp ? x - K[st] * v1 - v2 : v2;
             }
-            buf[2 * i + ch] = (v + (x - v) * wet) * fade;
+            buf[2 * i + ch] = (v + (x * comp - v) * wet) * fade;
         }
     }
     s->f_fade = fade1;
@@ -130,7 +132,7 @@ static inline void echo_tap(const FxSlot *s, float d, float *yl, float *yr) {
 static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
     /* division: from the stick, debounced; kept as is once the stick is released */
     if (s->target >= 0.04f) {
-        float want = division(s->target);
+        float want = s->knob && s->knob_div > 0 ? s->knob_div : division(s->target);
         if (s->e_div <= 0) { s->e_div = want; s->e_cnt = 0; }
         else if (want != s->e_div) {
             if (want != s->e_pend) { s->e_pend = want; s->e_cnt = 0; }
@@ -145,7 +147,7 @@ static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
     else if (s->exf <= 0) s->ed += (D - s->ed) * 0.08f;
     float xstep = 1.f / (0.02f * rate);
     /* send comes in over the first part of the push; repeats keep their level */
-    float send0 = s->send, send1 = clampf((s->amt - 0.03f) / 0.15f, 0, 1);
+    float send0 = s->send, send1 = s->knob ? clampf(s->amt * 1.15f, 0, 1) : clampf((s->amt - 0.03f) / 0.15f, 0, 1);
     const float fb = 0.55f;
     for (int i = 0; i < n; i++) {
         float send = send0 + (send1 - send0) * (i + 1) / n;

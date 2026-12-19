@@ -292,6 +292,8 @@ typedef struct FxSlot {
     float  c_hold[2], c_ph;                              /* crush */
     float  fl[2][FL_MAX]; int fw; double lfo;            /* flanger */
     uint32_t rng; float n_ic[2];                         /* noise */
+    float  reso;                                         /* PHKNZ: filter resonance 0..1 (S2 FX knob 2) */
+    int    knob; float knob_div;                         /* PHKNZ: echo on a knob: send = knob, fixed division (beats) */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);
@@ -353,7 +355,8 @@ typedef struct Deck {
     float   declick;              /* short fade after a jump */
     double  cur_speed;            /* source frames per output frame, 0 when still */
 
-    FxSlot  fx[2];                /* 0 stick up, 1 stick down */
+    FxSlot  fx[3];                /* 0 stick up, 1 stick down, 2 PHKNZ knob echo */
+    float   fx_reso, fx_echo;     /* PHKNZ: S2 FX knobs 2 and 3 */
 
     /* 3-band EQ (isolator): knobs 0..1, 0.5 = 0 dB, 0 = kill, 1 = +6 dB */
     float   eq[3];                /* HI, MID, LOW -- written by MIDI / UI */
@@ -723,6 +726,13 @@ void mix_load(int k);
 void mapping_s2_inject(const unsigned char *p, int n);
 void browser_key(int b);
 int mapping_s2_status(void);
+/* PHKNZ: record the master to data/recordings (record.c) */
+void rec_init(const char *data_dir);
+void rec_push(const float *stereo, int frames);
+void rec_start(void);
+void rec_stop(void);
+int  rec_active(void);
+const char *rec_clock(void);
 extern float    g_midi_fx[2];                             /* MIDI FX knobs, -1..1 */
 const char *action_name(int act);
 int         action_deck(int act);                         /* 0 A, 1 B, -1 neither */

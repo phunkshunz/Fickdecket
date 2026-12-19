@@ -947,8 +947,10 @@ void engine_render(float *out, int frames) {
             gain_stage(d, db, n, d->playing || d->cue_preview);
             eq_run(d, db, n, g_eng.rate);                  /* deck -> GAIN -> EQ -> FX -> cue / fader */
             double bpm = deck_bpm(d);
+            d->fx[0].reso = d->fx[1].reso = d->fx_reso;
             fx_process(&d->fx[0], g_eng.fx_type[k][0], d->fx_amt[0], db, n, bpm, ph0, g_eng.rate);
             fx_process(&d->fx[1], g_eng.fx_type[k][1], d->fx_amt[1], db, n, bpm, ph0, g_eng.rate);
+            fx_process(&d->fx[2], FX_ECHO, d->fx_echo, db, n, bpm, ph0, g_eng.rate);   /* PHKNZ: S2 knob echo (free at rest) */
             hpf_run(d, db, n, g_eng.rate);
             /* headphone cue: after the FX, before the channel fader */
             float pt = g_eng.pfl[k] ? 1.f : 0.f, pg = g_eng.pfl_g[k];
@@ -1273,6 +1275,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len) {
     if (frames > 8192) { memset(stream,0,len); frames = 8192; }
     engine_render(g_mix, frames);
     master_delay(g_mix, frames);
+    rec_push(g_mix, frames);                                            /* PHKNZ: REC takes the master */
     if (ch == 2 && g_eng.out_mode != OUT_SPLIT && !g_eng.master_mono) {
         to_device(stream, g_mix, frames * 2, g_eng.float_out);          /* the plain case: no copy */
     } else {
@@ -1359,8 +1362,10 @@ void engine_routing_apply(const char *master, const char *cue) {
 }
 
 static void fx_setup(void) {
-    for (int k = 0; k < 2; k++)
-        for (int s = 0; s < 2; s++) fx_init(&g_eng.deck[k].fx[s], g_eng.rate);
+    for (int k = 0; k < 2; k++) {
+        for (int s = 0; s < 3; s++) fx_init(&g_eng.deck[k].fx[s], g_eng.rate);
+        g_eng.deck[k].fx[2].knob = 1; g_eng.deck[k].fx[2].knob_div = 0.75f;   /* dotted eighth */
+    }
     g_eng.fx_type[0][0] = g_eng.fx_type[1][0] = FX_HPF;
     g_eng.fx_type[0][1] = g_eng.fx_type[1][1] = FX_LPF;
 }
