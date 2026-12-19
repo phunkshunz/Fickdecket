@@ -62,7 +62,7 @@ Lamporna visar PLAY, CUE, SYNC, hot cues, loop, förlyssning, eko, REC och VU-m�
   Filen sparas löpande, så den går att spela även om batteriet dör. Det står **REC** längst ner när den spelar in.
 - **PASSAR IHOP.** Sortering i låtlistan: låtar nära i tempo (även halv/dubbel takt) och tonart
   (Camelot) jämfört med däcket som spelar kommer först. Följer med när du byter låt.
-- **ANALYSERA ALLT.** Låtlistans meny (SELECT + A) → *ANALYSERA ALLT (HELA KORTET)*.
+- **ANALYSERA ALLT.** Låtlistans meny (A i låtlistan) → *ANALYSERA ALLT (HELA KORTET)*.
   Går igenom alla mappar och sparar analysen. Pausar automatiskt när ett däck spelar.
   Bäst över natten med laddaren i. Välj samma rad igen för att stoppa.
 - **Skicka till pocket** (Mac): se `mac/` i repot.
