@@ -172,7 +172,7 @@ static int  g_bd_target_dir, g_bd_pl = -1;
 static const char *TAB_NAMES[5] = { "FOLDERS", "FAVORITES", "PLAYLISTS", "PREPARE", "HISTORY" };
 enum { MA_LOAD_A = 1, MA_LOAD_B, MA_FAV, MA_ADDPL, MA_PREP, MA_GRID, MA_SEARCH, MA_CLEAR_SEARCH, MA_SORT, MA_COLS,
        MA_REMOVE, MA_MOVE, MA_OPEN, MA_RENAME, MA_PL_UP, MA_PL_DOWN, MA_DUP, MA_EXPORT, MA_DELETE, MA_NEWPL,
-       MA_CLEARPREP, MA_AUTOREMOVE, MA_HIST_SAVE, MA_ADDALL_PREP, MA_KEEP, MA_CONFIRM,
+       MA_CLEARPREP, MA_AUTOREMOVE, MA_HIST_SAVE, MA_ADDALL_PREP, MA_KEEP, MA_CONFIRM, MA_ANALYSE_ALL,
        MA_PICK_NEW = 90, MA_PICK_PREP = 91, MA_PICK = 100, MA_SORTPICK = 400, MA_COL = 500 };
 enum { KP_NEWPL = 1, KP_RENAME, KP_SEARCH };
 enum { CF_DELETE = 1, CF_CLEARPREP };
@@ -301,6 +301,11 @@ static void browser_resort_when_analysed(void) {
         }
     }
     was_open = g_ui.browser;
+    /* PHKNZ: ANALYSERA ALLT progress, every 20 s and when it finishes */
+    static double next_note;
+    int ad = 0, at = 0, an = 0, ast = library_analyse_all_state(&ad, &at, &an);
+    if (ast == 2) ui_toast("ANALYSERA ALLT KLAR: %d låtar, %d nya", at, an);
+    else if (ast == 1 && now_seconds() > next_note) { next_note = now_seconds() + 20; if (at) ui_toast("ANALYSERAR %d / %d", ad, at); }
 }
 void browser_match_toggle(void) {                      /* S2: SHIFT + LOAD */
     static int prev = SORT_TITLE;
@@ -518,6 +523,7 @@ static void open_menu(void) {
         bd_add("SEARCH THIS LIST", g_desktop ? "/" : NULL, MA_SEARCH, BDF_SUB);
         bd_add("SORT", "SEL+UP/DOWN", MA_SORT, BDF_SUB);
     }
+    bd_add(library_analyse_all_state(NULL, NULL, NULL) == 1 ? "STOPPA ANALYSERA ALLT" : "ANALYSERA ALLT (HELA KORTET)", NULL, MA_ANALYSE_ALL, 0);
     bd_add("COLUMNS", NULL, MA_COLS, BDF_SUB);
     g_bd.open = BD_MENU;
 }
@@ -612,6 +618,10 @@ static void run_act(int act) {
     case MA_FAV: browser_fav(); break;
     case MA_ADDPL: open_picker(); break;
     case MA_PREP: browser_prepare(); break;
+    case MA_ANALYSE_ALL:
+        if (library_analyse_all_state(NULL, NULL, NULL) == 1) { library_analyse_all(g_music); ui_toast("ANALYSERA ALLT STOPPAS"); }
+        else { library_analyse_all(g_music); ui_toast("ANALYSERA ALLT: startar (pausar när ett däck spelar)"); }
+        break;
     case MA_ADDALL_PREP: if (e) { snprintf(g_bd_target, sizeof g_bd_target, "%s", e->path); g_bd_target_dir = 1; add_target_to(PREP_LIST); } break;
     case MA_GRID: if (e && e->kind == LIB_TRACK) editor_open(e->path, g_cache); break;
     case MA_SEARCH: open_keyboard(KP_SEARCH, g_lib_filter); break;
@@ -1998,6 +2008,8 @@ static void run_cmd(const char *c) {
     else if (IS("phknz")) od2_log("phknz: A reso %.2f echo %.2f div %.2f | B reso %.2f echo %.2f div %.2f | rec %d %s",
         g_eng.deck[0].fx_reso, g_eng.deck[0].fx_echo, g_eng.deck[0].fx[2].knob_div,
         g_eng.deck[1].fx_reso, g_eng.deck[1].fx_echo, g_eng.deck[1].fx[2].knob_div, rec_active(), rec_clock());
+    else if (IS("analyseall")) library_analyse_all(g_music);
+    else if (IS("anstate")) { int a, b, c, st = library_analyse_all_state(&a, &b, &c); od2_log("anstate: %d %d/%d new %d", st, a, b, c); }
     else if (IS("rec")) rec_start();
     else if (IS("recstop")) rec_stop();
     else if (IS("crash")) { od2_log("test: crash"); fflush(NULL); _exit(134); }   /* crash-guard test */
@@ -2847,6 +2859,7 @@ int main(int argc, char **argv) {
     od2_log("quit");
     if (g_ui.sub == 1) mapping_save();
     editor_close();
+    library_analyse_all_stop();
     library_close();
     guide_clear();
     engine_close();

@@ -248,6 +248,98 @@ static int worker(void *p) {
     return 0;
 }
 
+/* ---- PHKNZ: ANALYSERA ALLT ---------------------------------------------------------
+ * One low-priority thread walks the whole music folder and analyses every track
+ * that has no cache yet (the same cache the decks and the browser use). It waits
+ * while a deck plays or loads, so a set is never disturbed: start it at home and
+ * leave the console on its charger. */
+static _Atomic int sw_on, sw_stop, sw_total, sw_done, sw_new;
+static SDL_Thread *sw_thr;
+static char sw_root[1024];
+
+static void sweep_dir(const char *dir, int depth, int count_only) {
+    if (depth > 12 || atomic_load(&sw_stop)) return;
+    DIR *d = opendir(dir); if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) && !atomic_load(&sw_stop)) {
+        if (de->d_name[0] == '.') continue;
+        char p[1024]; if (snprintf(p, sizeof p, "%s/%s", dir, de->d_name) >= (int)sizeof p) continue;
+        struct stat st; if (stat(p, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) { sweep_dir(p, depth + 1, count_only); continue; }
+        if (!S_ISREG(st.st_mode) || st.st_size <= 1024 || !is_audio_file(de->d_name) || stems_suffix(de->d_name, NULL) >= 0) continue;
+        if (count_only) { atomic_fetch_add(&sw_total, 1); continue; }
+        AnalysisResult r; memset(&r, 0, sizeof r);
+        if (cache_load_raw(g_lib.cache, p, &r) == 0) { free(r.wave); atomic_fetch_add(&sw_done, 1); continue; }
+        for (int tries = 0; tries < 1000 && !atomic_load(&sw_stop); tries++) {
+            for (;;) {                                     /* never while the music runs */
+                int busy = atomic_load(&g_loaders) > 0 || atomic_load(&g_lib.pause);
+                for (int k = 0; k < 2; k++) if (g_eng.deck[k].playing || g_eng.deck[k].play_wait) busy = 1;
+                if (!busy || atomic_load(&sw_stop)) break;
+                SDL_Delay(500);
+            }
+            if (atomic_load(&sw_stop)) break;
+            Decoder *dec = decoder_open(p, g_lib.rate);
+            if (!dec) break;
+            Analyzer *an = analyzer_new(g_lib.rate, NULL);
+            int16_t buf[4096 * 2]; int n, aborted = 0;
+            while ((n = decoder_read(dec, buf, 4096)) > 0) {
+                analyzer_feed(an, buf, n);
+                int busy = atomic_load(&g_loaders) > 0;
+                for (int k = 0; k < 2; k++) if (g_eng.deck[k].playing) busy = 1;
+                if (busy || atomic_load(&sw_stop)) { aborted = 1; break; }   /* the deck wins; this track comes again */
+            }
+            decoder_close(dec);
+            if (!aborted && analyzer_finish(an, &r) == 0) {
+                cache_save(g_lib.cache, p, &r);
+                grid_apply_override(g_lib.cache, p, &r);
+                library_note(p, &r);
+                atomic_fetch_add(&sw_new, 1);
+                free(r.wave); r.wave = NULL;
+            }
+            analyzer_free(an);
+            if (!aborted) break;
+        }
+        atomic_fetch_add(&sw_done, 1);
+    }
+    if (d) closedir(d);
+}
+
+static int sweep_thread(void *u) {
+    (void)u;
+    plat_lower_thread(19);
+    atomic_store(&sw_total, 0); atomic_store(&sw_done, 0); atomic_store(&sw_new, 0);
+    sweep_dir(sw_root, 0, 1);
+    od2_log("analyse all: %d tracks under %s", atomic_load(&sw_total), sw_root);
+    sweep_dir(sw_root, 0, 0);
+    od2_log("analyse all: %s, %d new analyses", atomic_load(&sw_stop) ? "stopped" : "done", atomic_load(&sw_new));
+    atomic_store(&sw_on, atomic_load(&sw_stop) ? 0 : 2);  /* 2 = finished, shown once */
+    return 0;
+}
+
+void library_analyse_all(const char *root) {
+    if (atomic_load(&sw_on) == 1) { atomic_store(&sw_stop, 1); return; }        /* second press stops it */
+    if (sw_thr) { SDL_WaitThread(sw_thr, NULL); sw_thr = NULL; }
+    snprintf(sw_root, sizeof sw_root, "%s", root);
+    atomic_store(&sw_stop, 0); atomic_store(&sw_on, 1);
+    sw_thr = SDL_CreateThread(sweep_thread, "phknz-analyse-all", NULL);
+    if (!sw_thr) atomic_store(&sw_on, 0);
+}
+
+/* 0 idle, 1 running (done/total filled in), 2 just finished (then idle) */
+int library_analyse_all_state(int *done, int *total, int *fresh) {
+    if (done) *done = atomic_load(&sw_done);
+    if (total) *total = atomic_load(&sw_total);
+    if (fresh) *fresh = atomic_load(&sw_new);
+    int st = atomic_load(&sw_on);
+    if (st == 2) atomic_store(&sw_on, 0);
+    return st;
+}
+
+void library_analyse_all_stop(void) {
+    atomic_store(&sw_stop, 1);
+    if (sw_thr) { SDL_WaitThread(sw_thr, NULL); sw_thr = NULL; }
+}
+
 /* ---- sorting -------------------------------------------------------------------- */
 const char *SORT_NAMES[NSORT] = { "FILE NAME", "TITLE", "ARTIST", "BPM LOW-HIGH", "BPM HIGH-LOW", "KEY (CAMELOT)", "LENGTH", "NOT PLAYED FIRST", "PASSAR IHOP" };
 

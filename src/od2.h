@@ -728,6 +728,9 @@ void mapping_s2_inject(const unsigned char *p, int n);
 void browser_key(int b);
 int mapping_s2_status(void);
 void browser_match_toggle(void);
+void library_analyse_all(const char *root);      /* PHKNZ: start (or stop) ANALYSERA ALLT */
+int  library_analyse_all_state(int *done, int *total, int *fresh);
+void library_analyse_all_stop(void);
 /* PHKNZ: record the master to data/recordings (record.c) */
 void rec_init(const char *data_dir);
 void rec_push(const float *stereo, int frames);
