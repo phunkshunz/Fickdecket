@@ -1,5 +1,5 @@
 #!/bin/bash
-# PHKNZ DJ pocket 7 -- one R36S, two decks, Traktor Kontrol S2 MK1 (or Launch Control MK1)
+# PHKNZ DJ pocket 8 -- one R36S, two decks, Traktor Kontrol S2 MK1 (or Launch Control MK1)
 solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 solo_dir="$solo_root/PHKNZ-DJ-pocket"
 if [ ! -d "$solo_dir" ]; then
@@ -7,7 +7,7 @@ if [ ! -d "$solo_dir" ]; then
     exit 1
 fi
 exec >"$solo_dir/log.txt" 2>&1 || exit 1
-echo "PHKNZ DJ pocket 7 | $(date) | $(uname -m)"
+echo "PHKNZ DJ pocket 8 | $(date) | $(uname -m)"
 echo "Location: $solo_dir"
 getconf GNU_LIBC_VERSION || true
 solo_bin="$solo_dir/decks4all.aarch64"

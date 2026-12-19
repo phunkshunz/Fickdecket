@@ -1961,7 +1961,7 @@ static void run_cmd(const char *c) {
     else if (IS("waitlib")) { for (int i = 0; i < 1500 && !atomic_load(&g_lib.done); i++) SDL_Delay(20); }
     else if (IS("bpmrange")) { folder_range_set(g_lib.root, (int)v); g_ui.reanalyse = 1; }
     else if (IS("sort")) browser_sort((int)v);
-    else if (IS("libdump")) { char b[1024] = ""; for (int i = 0; i < g_lib.n && strlen(b) < 900; i++) if (g_lib.e[i].kind == LIB_TRACK) { char t[96]; snprintf(t, sizeof t, "%s %.0f | ", g_lib.e[i].title, g_lib.e[i].bpm); strcat(b, t); } od2_log("libdump: %s", b); }
+    else if (IS("libdump")) { char b[1024] = ""; for (int i = 0; i < g_lib.n && strlen(b) < 900; i++) { char t[96]; snprintf(t, sizeof t, "%s%s %.0f | ", g_lib.e[i].kind == LIB_TRACK ? "" : "[D]", g_lib.e[i].title, g_lib.e[i].bpm); strcat(b, t); } od2_log("libdump: %s", b); }
     /* browser tests: press=<button>, hold / unhold=<button>, tab=n, search=text, plnew=name,
      * pladd=name (the highlighted row), fav, bmenu, bpick, bcols, bkeys=text, bmove, dsel=n */
     else if (IS("press") && eq && eq[1] >= '0' && eq[1] <= '9') {
@@ -2390,7 +2390,7 @@ int main(int argc, char **argv) {
     od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
     g_start = now_seconds();
     SDL_version sv; SDL_GetVersion(&sv);
-    od2_log("SDL %u.%u.%u, PHKNZ DJ pocket 7", sv.major,sv.minor,sv.patch);
+    od2_log("SDL %u.%u.%u, PHKNZ DJ pocket 8", sv.major,sv.minor,sv.patch);
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");

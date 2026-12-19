@@ -29,6 +29,11 @@ samma zip vid varje push till `pocket`, och en release med taggen `pocket-*`.
 - `src/s2mk1.inc` – Traktor Kontrol S2 MK1 via Linux hidraw, båda däcken, lampor,
   automatiskt ljud (master 1–2, hörlurar 3–4), crossfader av som standard.
 - `port/PHKNZ-DJ-pocket.sh` – startskript för ArkOS. Ger appen rätt att läsa S2:an.
+- `src/session.inc` – kraschskydd (startskriptet startar om, appen återställer båda däcken).
+- `src/record.c` – REC: mastern till WAV i `data/recordings`.
+- `src/library.c` – PASSAR IHOP-sortering och ANALYSERA ALLT.
+- `src/fx.c` – resonans och eko på S2:ans FX-rattar 2 och 3.
+- `mac/Skicka till pocket.command` – Traktor-spellista → låtar + spellista på konsolen.
 - Launch Control MK1-mappning, USB & ljudtest, DJ LOCK, stor text (från PHKNZ Live).
 
 GPL-3.0-or-later. PHKNZ DJ av Phunkshunz AUDIO.

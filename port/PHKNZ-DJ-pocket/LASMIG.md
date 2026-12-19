@@ -1,4 +1,4 @@
-# PHKNZ DJ pocket 7
+# PHKNZ DJ pocket 8
 
 En R36S. Två däck. Traktor Kontrol S2 MK1 som kontroller och ljudkort.
 
@@ -36,17 +36,36 @@ Rutan visar **S2: MASTER + HEADPHONES** när allt sitter rätt.
 | HI / MID / LOW | EQ. Mitten = 0 dB, botten = helt borta |
 | SAMPLES | LOW KILL av/på (basbyte) |
 | FX-ratt 1 | Filter. Vänster = lågpass, höger = högpass, mitten = av |
+| FX-ratt 2 | Resonans på filtret (botten = mjukt, toppen = skrikigt) |
+| FX-ratt 3 | Eko. Botten = av |
 | FX-knapp 1 | HPF-lås av/på |
+| FX-knapp 2 | Ekots längd: 3/4 → 1/2 → 1 → 1/4 takt |
+| FX-knapp 3 | **REC**: tryck = börja spela in. SHIFT + tryck = stoppa och spara |
 | Kanalfader | Volym |
 | CUE (kanal) | Hörlursförlyssning av/på |
 | CUE MIX | Blanda cue och master i lurarna |
 | Browse-ratt | Öppna låtlistan och bläddra. SHIFT = 5 rader i taget |
 | Browse tryck | Öppna mapp / stäng listan. SHIFT + tryck = mapp upp |
 | LOAD A / B | Ladda vald låt. Ett spelande däck laddas aldrig över |
+| SHIFT + LOAD | Sortera låtlistan **PASSAR IHOP** (av/på) |
 | Crossfader | Av. Båda däcken går fullt (ändra i pad.conf) |
 | MAIN / CUE VOL | Volym direkt i S2:ans hårdvara |
 
-Lamporna visar PLAY, CUE, SYNC, hot cues, loop, förlyssning och VU-mätare.
+Lamporna visar PLAY, CUE, SYNC, hot cues, loop, förlyssning, eko, REC och VU-mätare.
+
+## Nytt i version 8
+
+- **Batteri** längst ner i mitten. Rött och blinkande under 20 %, varningar vid 20 % och 10 %. `+` = laddar.
+- **Kraschskydd.** Om appen kraschar startar den om direkt med samma låtar, på samma ställe,
+  i samma tempo och med samma fadrar. Spelade däcken, spelar de igen.
+- **REC.** Spelar in mastern (det publiken hör) som WAV i `PHKNZ-DJ-pocket/data/recordings/`.
+  Filen sparas löpande, så den går att spela även om batteriet dör. Det står **REC** längst ner när den spelar in.
+- **PASSAR IHOP.** Sortering i låtlistan: låtar nära i tempo (även halv/dubbel takt) och tonart
+  (Camelot) jämfört med däcket som spelar kommer först. Följer med när du byter låt.
+- **ANALYSERA ALLT.** Låtlistans meny (SELECT + A) → *ANALYSERA ALLT (HELA KORTET)*.
+  Går igenom alla mappar och sparar analysen. Pausar automatiskt när ett däck spelar.
+  Bäst över natten med laddaren i. Välj samma rad igen för att stoppa.
+- **Skicka till pocket** (Mac): se `mac/` i repot.
 
 ## Om något strular
 
