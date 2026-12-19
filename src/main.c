@@ -99,6 +99,8 @@ int g_touch = 1;
 int g_touch;
 #endif
 static int g_pad_native;                   /* raw joystick indices (ROCKNIX map / pad.conf) */
+static int local_grid_preview;
+int editor_local_preview_active(void) { return local_grid_preview; }
 static int pad_native(void) {
     const char *p = getenv("OD2_PAD");
     if (p && !strcmp(p, "native")) return 1;
@@ -228,31 +230,50 @@ static void load_to(int k) {
     ui_toast("DECK %c: %s", 'A' + k, e->title);
 }
 static void service_remote_library_request(void) {
-    if (g_set.sharing != 3 || remote_library_client()) return;
-    int tab=link_take_tab_request();
-    if (tab>=0) {
-        if (g_bd.open || g_bd.move>=0) return;
-        browser_tab(tab);
+    if (g_set.sharing != 3) return;
+    if (remote_library_client()) {
+        char path[1024]; int dk=-1;
+        if(remote_copy_take(path,sizeof path,&dk) && dk>=0 && dk<2) {
+            Track *t=track_load(path,g_eng.rate,g_cache,1);
+            if (t) {
+                deck_load(&g_eng.deck[dk],t);
+                g_pending_cue[dk]=1;
+                ui_toast("CUE COPY: %s",path);
+            }
+        }
         return;
     }
+    /* tab changes are now handled directly in receive_controls via
+     * client_lib_tab, so link_take_tab_request is no longer polled here. */
     int ix=link_remote_library_take_request(); if (ix<0) return;
-    if(ix>=g_lib.n) return;
-    if(g_lib.e[ix].kind!=LIB_TRACK) {
-        char dir[1024];
-        snprintf(dir,sizeof dir,"%s",g_lib.e[ix].path);
-        if (!strcmp(dir, VROOT_NEW)) return;           /* making a playlist needs the host's keyboard */
-        if (library_view()==VIEW_FAV && !is_virtual(dir))
-            snprintf(g_ui.fav_base,sizeof g_ui.fav_base,"%s",dir);
-        browse_to(dir,NULL);
+    int owner=link_remote_library_request_client();
+    if (owner<0 || owner>1) return;
+    if(ix>=client_lib_count(owner)) return;
+    const RemoteLibEntry *re=client_lib_entry(owner,ix);
+    const char *path=client_lib_path(owner,ix);
+    if(!re || !path) return;
+    if(re->kind!=LIB_TRACK) {
+        if (!strcmp(path, VROOT_NEW)) return;           /* making a playlist needs the host's keyboard */
+        client_lib_navigate(owner,path);
         return;
     }
-    int saved=g_ui.sel, browser=g_ui.browser;
-    g_ui.sel=ix; load_to(link_remote_library_request_deck());
-    g_ui.sel=saved; g_ui.browser=browser;
+    /* load the requested track onto the target deck */
+    int dk=link_remote_library_request_deck();
+    Deck *d=&g_eng.deck[dk];
+    if (d->playing) return;
+    Track *t=track_load(path,g_eng.rate,g_cache,1);
+    if (t) {
+        deck_load(d,t);
+        g_pending_cue[dk]=1;
+        char title[96]; snprintf(title,sizeof title,"%.95s",re->title);
+        ui_toast("DECK %c: %s",'A'+dk,title);
+    }
 }
-void remote_grid_open(int row) {
-    if (!library_host() || row<0 || row>=g_lib.n || g_lib.e[row].kind!=LIB_TRACK) return;
-    editor_open(g_lib.e[row].path,g_cache);
+const char *od2_music_dir(void) { return g_music; }
+void remote_grid_open(const char *path) {
+    if (!serves_library() || !path) return;
+    editor_open(path,g_cache);
+    g_ed.remote=1;
 }
 
 static int list_view(void) { int v = library_view(); return v == VIEW_PL || v == VIEW_PREP || v == VIEW_HIST; }
@@ -768,8 +789,15 @@ static void browser_press(int b) {
         else if (b == B_R1) g_ui.sel+=ui_browser_rows();
         else if (b == B_L2 && g_ui.sel>=0 && g_ui.sel<n &&
                  link_remote_library_entry(g_ui.sel)->kind==LIB_TRACK) {
-            link_remote_command(LINK_CMD_GRID_OPEN,(float)g_ui.sel);
-            ui_toast("OPENING HOST GRID EDITOR");
+            int local_deck=assigned_deck_b();
+            if (layout_single_multiplayer() && assigned_deck_b() && g_eng.deck[local_deck].track) {
+                editor_open(g_eng.deck[local_deck].track->path,g_lib.cache);
+                local_grid_preview = g_ed.open;
+                ui_toast("OPENING LOCAL CUE GRID PREVIEW");
+            } else {
+                link_remote_command(LINK_CMD_GRID_OPEN,(float)g_ui.sel);
+                ui_toast("OPENING HOST GRID EDITOR");
+            }
         }
         else if (b==B_LEFT && n && link_remote_library_entry(0)->kind==LIB_UP)
             link_remote_library_request(0,assigned_deck_b());
@@ -1051,6 +1079,12 @@ static void settings_press(int b) {
         return;
     }
     switch (b) {
+    case B_L1:
+        g_ui.set_tab = (g_ui.set_tab + settings_tab_count() - 1) % settings_tab_count();
+        g_ui.set_sel = g_ui.set_scroll = 0; break;
+    case B_R1:
+        g_ui.set_tab = (g_ui.set_tab + 1) % settings_tab_count();
+        g_ui.set_sel = g_ui.set_scroll = 0; break;
     case B_UP:    g_ui.set_sel = (g_ui.set_sel + settings_visible_count() - 1) % settings_visible_count(); break;
     case B_DOWN:  g_ui.set_sel = (g_ui.set_sel + 1) % settings_visible_count(); break;
     case B_LEFT:  settings_change(settings_row_at(g_ui.set_sel), -1); break;
@@ -1061,7 +1095,6 @@ static void settings_press(int b) {
 
 /* ---- grid editor input ---------------------------------------------------- */
 static const float ED_ZOOMS[] = { 1, 2, 4, 8, 16 };
-
 static void editor_bpm_step(double d) {
     Track *t = g_ed.t; if (!t) return;
     double b = t->bpm > 0 && atomic_load(&t->analysed) == 1 ? t->bpm : 120;
@@ -1069,7 +1102,7 @@ static void editor_bpm_step(double d) {
 }
 
 static void editor_press(int b) {
-    if (remote_library_client()) {
+    if (remote_library_client() && !local_grid_preview) {
         if (g_held[B_START] && b != B_START) {
             int slot=mapping_hotcue_slot(LAYER_START,b);
             if (slot>=0) {
@@ -1125,7 +1158,7 @@ static void editor_press(int b) {
     }
     switch (b) {
     case B_START: editor_toggle_play(); break;
-    case B_B:     editor_close(); break;
+    case B_B:     editor_close(); local_grid_preview=0; break;
     case B_A:     editor_set_downbeat(); ui_toast("BEAT 1 HERE"); break;
     case B_Y:     editor_beat_here(); ui_toast("BEAT ON THE PLAYHEAD"); break;
     case B_X:     g_eng.ed_metro = !g_eng.ed_metro; ui_toast("METRONOME %s", g_eng.ed_metro ? "ON" : "OFF"); break;
@@ -1140,7 +1173,7 @@ static void editor_press(int b) {
     }
 }
 void remote_grid_button(int encoded) {
-    if (!library_host() || !g_ed.open) return;
+    if (!serves_library() || !g_ed.open) return;
     int b=encoded&255;
     if (b<0 || b>=B_COUNT) return;
     int sel=g_held[B_SELECT], start=g_held[B_START];
@@ -1151,7 +1184,7 @@ void remote_grid_button(int encoded) {
 
 /* held buttons repeat, getting faster; sticks scrub */
 static void editor_continuous(float dt, const float *st) {
-    if (remote_library_client()) {
+    if (remote_library_client() && !local_grid_preview) {
         Uint32 now=SDL_GetTicks();
         for(int b=B_UP;b<=B_RIGHT;b++)
             if(g_held[b] && now-g_down_at[b]>300 && now-g_repeat_at[b]>90) {
@@ -1375,7 +1408,7 @@ static void press(int b) {
          * toggle preview on START-down: wait until release so a held START can
          * expose and edit the hotcue layer. */
         if (b == B_START && !g_held[B_SELECT]) {
-            g_start_armed = 1; g_start_used = 0; g_ui.start_held = 1; return;
+            g_start_armed = 1; g_start_used = 0; return;
         }
         editor_press(b); return;
     }
@@ -1413,7 +1446,7 @@ static void release(int b) {
     g_held[b] = 0; g_ui.pad_held[b] = 0;
     if (g_hc_btn[b]) { g_hc_btn[b] = 0; return; }
     if (g_ed.open && b != B_START && g_editor_hot_pending[b]) {
-        if (remote_library_client()) link_remote_command(
+        if (remote_library_client() && !local_grid_preview) link_remote_command(
             SDL_GetTicks()-g_down_at[b]>=4000 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
             (float)g_editor_hot_slot[b]);
         else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
@@ -1435,7 +1468,7 @@ static void release(int b) {
         g_ui.start_held = 0;
         if (!g_start_used && !g_ui.settings && (!g_ui.browser || g_ed.open)) {   /* the editor opens over the browser */
             if (g_ed.open) {
-                if(remote_library_client()) link_remote_command(LINK_CMD_GRID_BUTTON,B_START);
+                if(remote_library_client() && !local_grid_preview) link_remote_command(LINK_CMD_GRID_BUTTON,B_START);
                 else editor_toggle_play();
             }
             else mapping_pad_press(B_START, LAYER_PLAIN), mapping_pad_release(B_START);
@@ -1570,7 +1603,27 @@ static void continuous(float dt) {
     for (int k = 0; k < 2; k++) {
         Deck *d = &g_eng.deck[k];
         int dragging = drags[k].active && wave_active(k);
-        if (k && layout_single_deck()) { d->jog = 0; continue; }
+        if (k && layout_single_deck()) {
+            /* Two-device library sharing: the host's UI is single-deck
+             * (deck A), but deck B still runs its audio and is driven by the
+             * remote controller. There are no local controls for deck B, so
+             * apply the controller's jog and FX (link_sticks) and skip the
+             * local stick handling. */
+            if (serves_library()) {
+                float tg[2] = {0, 0}, jog = 0;
+                link_sticks(k, &jog, tg);
+                d->jog = jog;
+                float a = dt * 18; if (a > 1) a = 1;
+                for (int i = 0; i < 2; i++) {
+                    d->fx_amt[i] += (tg[i] - d->fx_amt[i]) * a;
+                    if (d->fx_amt[i] < 0.002f) d->fx_amt[i] = 0;
+                }
+                d->filter = d->fx_amt[0] - d->fx_amt[1];
+            } else {
+                d->jog = 0;
+            }
+            continue;
+        }
         float x = st[k * 2], y = st[k * 2 + 1];
         float ftarget = 0;                             /* stick FX: + up effect, - down effect */
         if (g_stick_used[k]) {                         /* a gesture was made: wait for the centre */
@@ -1792,11 +1845,38 @@ static void drop_path(const char *p) {
     g_ui.browser = 1;
     ui_toast("Music folder: %d tracks", g_lib.ntracks);
 }
+/* PHKNZ: the rig is chosen in pad.conf, not in menus.
+ *   PHKNZ_ROLE unset  -> one console, both decks on screen (S2 runs both)
+ *   PHKNZ_ROLE=master -> this console plays BOTH decks and all audio, shows deck A
+ *   PHKNZ_ROLE=slave  -> "dumb" console: shows deck B and steers it on the master
+ * master/slave is decks4all's two-device library sharing; the link starts by itself. */
+static int phknz_role(void) {
+    const char *r = getenv("PHKNZ_ROLE");
+    if (!r || !*r) return 0;
+    if (!strcasecmp(r, "master") || !strcasecmp(r, "a")) return 1;
+    if (!strcasecmp(r, "slave") || !strcasecmp(r, "slav") || !strcasecmp(r, "b")) return 2;
+    return 0;
+}
 static void load_settings(void) { settings_load(g_data);
-    /* Both roles play deck[0]. The second slot is the peer. */
-    g_set.single=0; g_set.dual=0; g_set.sharing=0; g_set.hide_mixer=0;g_set.lay_hints=0; g_set.wifi_topology=0;
-    g_set.wireless=0; g_set.hc_mode[0]=g_set.hc_mode[1]=0;
-    map_single=0; }
+    g_set.dual=0; g_set.hide_mixer=0; g_set.lay_hints=0; g_set.wireless=0; g_set.hc_mode[0]=g_set.hc_mode[1]=0;
+    int r = phknz_role();
+    if (r) {                       /* two consoles: library sharing, host audio on the master */
+        g_set.single=2; g_set.sharing=3; g_set.wifi_topology=0; g_set.role=r-1; g_set.dj_player=0;
+        map_single=1;
+    } else {                       /* one console: both decks */
+        g_set.single=0; g_set.sharing=0; g_set.wifi_topology=0;
+        map_single=0;
+    }
+}
+/* called once the engine runs: start the link for master/slave */
+static void phknz_link_autostart(void) {
+    int r = phknz_role();
+    if (!r || link_active()) return;
+    if (getenv("PHKNZ_SESSION")) g_set.session = (atoi(getenv("PHKNZ_SESSION")) + 31) % 32;
+    link_change(3, 1);
+    od2_log("PHKNZ: %s, link session %02d", r == 1 ? "MASTER (plays both decks)" : "SLAVE (deck B)", g_set.session + 1);
+    ui_toast(r == 1 ? "MASTER  --  väntar på slaven" : "SLAV  --  letar efter mastern");
+}
 
 /* ---- offline test mode ----------------------------------------------------
  * OD2_TEST=1 OD2_LOAD_A=file OD2_LOAD_B=file OD2_SECONDS=20
@@ -2390,7 +2470,7 @@ int main(int argc, char **argv) {
     od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
     g_start = now_seconds();
     SDL_version sv; SDL_GetVersion(&sv);
-    od2_log("SDL %u.%u.%u, PHKNZ DJ pocket 8", sv.major,sv.minor,sv.patch);
+    od2_log("SDL %u.%u.%u, PHKNZ DJ pocket 9", sv.major,sv.minor,sv.patch);
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
@@ -2480,6 +2560,7 @@ int main(int argc, char **argv) {
     double work_acc = 0; int work_n = 0;
     double next_mem = last + 15;
     rec_init(g_data);
+    phknz_link_autostart();
     session_restore();                                 /* PHKNZ: after a crash, the same set again */
     while (!g_quit) {
         SDL_Event e;
@@ -2639,7 +2720,16 @@ int main(int argc, char **argv) {
                     int x=e.button.x,y=e.button.y,down=e.type==SDL_MOUSEBUTTONDOWN;
                     if (!second && g_ui.settings && down) {
                         int sub=g_ui.sub;
-                        if (y<54) settings_press(B_B);
+                        int tab_cols = SCREEN_W >= 1100 ? settings_tab_count() : 7;
+                        int tab_rows = (settings_tab_count() + tab_cols - 1) / tab_cols;
+                        if (y<42) settings_press(B_B);
+                        else if (y >= 42 && y < 42 + tab_rows * 28 && !g_ui.sub) {
+                            int tc = x * tab_cols / SCREEN_W;
+                            int tr = (y - 42) / 28;
+                            g_ui.set_tab = tr * tab_cols + tc;
+                            if (g_ui.set_tab >= settings_tab_count()) g_ui.set_tab = settings_tab_count() - 1;
+                            g_ui.set_sel = g_ui.set_scroll = 0;
+                        }
                         else if (y>SCREEN_H-48) settings_press(x<SCREEN_W/2?B_UP:B_DOWN);
                         else if (!sub) {
                             int i=ui_settings_row_at(y);

@@ -1,7 +1,7 @@
 # PHKNZ DJ pocket
 
 En R36S. Två däck. Traktor Kontrol S2 MK1 som kontroller **och** ljudkort.
-Byggd på [decks4all](https://github.com/kimschultzdev/decks4all) 1.5.7 av Kim Schultz.
+Byggd på [decks4all](https://github.com/kimschultzdev/decks4all) 1.6.1 av Kim Schultz. Två konsoler som master + slav: se LASMIG.
 
 **Hämta:** GitHub → fliken **Actions** → senaste körningen av *PHKNZ DJ pocket* → **PHKNZ-DJ-pocket** under Artifacts.
 Packa upp i `ports/` på R36S-kortet. Läs sedan [LASMIG.md](port/PHKNZ-DJ-pocket/LASMIG.md).

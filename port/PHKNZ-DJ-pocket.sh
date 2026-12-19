@@ -1,5 +1,5 @@
 #!/bin/bash
-# PHKNZ DJ pocket 8 -- one R36S, two decks, Traktor Kontrol S2 MK1 (or Launch Control MK1)
+# PHKNZ DJ pocket 9 -- one R36S, two decks, Traktor Kontrol S2 MK1 (or Launch Control MK1)
 solo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 solo_dir="$solo_root/PHKNZ-DJ-pocket"
 if [ ! -d "$solo_dir" ]; then
@@ -7,7 +7,7 @@ if [ ! -d "$solo_dir" ]; then
     exit 1
 fi
 exec >"$solo_dir/log.txt" 2>&1 || exit 1
-echo "PHKNZ DJ pocket 8 | $(date) | $(uname -m)"
+echo "PHKNZ DJ pocket 9 | $(date) | $(uname -m)"
 echo "Location: $solo_dir"
 getconf GNU_LIBC_VERSION || true
 solo_bin="$solo_dir/decks4all.aarch64"
@@ -93,10 +93,59 @@ s2_allow() {
             && echo "S2: $node opened for the app" || echo "S2: could not open $node (no root)"
     done
 }
+# ---- master / slave over one USB cable -------------------------------------
+# PHKNZ_ROLE=slave turns this console's OTG port into a USB network card
+# (10.66.0.2) plugged into the master; PHKNZ_ROLE=master gives the network the
+# slave brings up on its side 10.66.0.1. The app then finds the other console by
+# itself. If the kernel has no USB device mode (no UDC) the slave says so in
+# log.txt; WiFi (a USB WiFi stick per console) works the same way instead.
+as_root() { if [ -n "$ESUDO" ]; then $ESUDO "$@"; elif [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
+net_up() {   # interface address
+    as_root ip link set "$1" up 2>/dev/null || as_root ifconfig "$1" up
+    as_root ip addr add "$2/24" dev "$1" 2>/dev/null || as_root ifconfig "$1" "$2" netmask 255.255.255.0
+    # broadcasts need a route; only add one when there is no other network
+    ip route 2>/dev/null | grep -q '^default' || as_root ip route add 255.255.255.255 dev "$1" 2>/dev/null
+}
+usb_net_slave() {
+    udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+    if [ -z "$udc" ]; then echo "USB-NET: no UDC (USB device mode) in this kernel -- use WiFi instead"; return 1; fi
+    g=/sys/kernel/config/usb_gadget/phknz
+    as_root sh -c "
+        [ -d /sys/kernel/config/usb_gadget ] || { mount -t configfs none /sys/kernel/config 2>/dev/null; modprobe libcomposite 2>/dev/null; }
+        modprobe usb_f_ecm 2>/dev/null
+        if [ ! -d $g ]; then
+            mkdir -p $g && cd $g || exit 1
+            echo 0x1d6b > idVendor; echo 0x0104 > idProduct
+            mkdir -p strings/0x409; echo PHKNZ > strings/0x409/manufacturer; echo 'PHKNZ DJ pocket slave' > strings/0x409/product
+            mkdir -p configs/c.1 functions/ecm.usb0 && ln -s $g/functions/ecm.usb0 configs/c.1/
+        fi
+        echo $udc > $g/UDC
+    " && echo "USB-NET: slave gadget on $udc" || { echo "USB-NET: gadget setup failed"; return 1; }
+    sleep 1
+    ifc=$(cat $g/functions/ecm.usb0/ifname 2>/dev/null); ifc=${ifc:-usb0}
+    net_up "$ifc" 10.66.0.2 && echo "USB-NET: $ifc = 10.66.0.2"
+}
+usb_net_slave_off() { [ -d /sys/kernel/config/usb_gadget/phknz ] && as_root sh -c 'echo "" > /sys/kernel/config/usb_gadget/phknz/UDC' 2>/dev/null; }
+usb_net_master() {   # the slave shows up here as a cdc_ether / rndis network card
+    for n in /sys/class/net/*; do
+        drv=$(basename "$(readlink "$n/device/driver" 2>/dev/null)" 2>/dev/null)
+        case "$drv" in cdc_ether|cdc_ncm|rndis_host|cdc_eem) ;; *) continue ;; esac
+        ifc=$(basename "$n")
+        ip addr show "$ifc" 2>/dev/null | grep -q 10.66.0.1 && continue
+        net_up "$ifc" 10.66.0.1 && echo "USB-NET: master $ifc = 10.66.0.1"
+    done
+}
+case "$(echo "${PHKNZ_ROLE:-}" | tr 'A-Z' 'a-z')" in
+    slave|slav|b) usb_net_slave ;;
+    master|a) usb_net_master ;;
+esac
+
 s2_allow
-( while sleep 2; do s2_allow; done ) >/dev/null 2>&1 &
+( while sleep 2; do s2_allow
+    case "$(echo "${PHKNZ_ROLE:-}" | tr 'A-Z' 'a-z')" in master|a) usb_net_master ;; esac
+  done ) >/dev/null 2>&1 &
 s2_watch=$!
-trap 'kill $s2_watch 2>/dev/null; speaker_restore 2>/dev/null' EXIT
+trap 'kill $s2_watch 2>/dev/null; usb_net_slave_off; speaker_restore 2>/dev/null' EXIT
 # Crash guard: if the app dies (anything but a normal quit), start it again at
 # once. It reopens the same tracks at the same place and tempo (data/session.txt).
 # At most 5 restarts within two minutes, so a broken card can't loop forever.

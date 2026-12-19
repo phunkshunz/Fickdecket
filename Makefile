@@ -15,17 +15,17 @@
 #   make macos      run ON A MAC:     build/mac/decks4all.app + build/mac/decks4all-1.43-macOS-<arch>.zip
 #   make source     source archives   dist/decks4all-1.43-source.zip / .tar.gz, and the Mac build kit
 #                                     dist/decks4all-1.43-macOS.zip (source + "Build on Mac.command")
-#   make dist       port + linux + windows + source
-#   make clean
+#   make dist       port + linux + windows + source + switch
+#   make switch     Nintendo Switch homebrew .NRO (Docker + devkitPro)
 
-VERSION = 1.5.7
+VERSION = 1.6.1
 SRC = src/main.c src/engine.c src/track.c src/analysis.c src/library.c src/ui.c \
       src/settings.c src/record.c src/fx.c src/editor.c src/mapping.c src/fonts.c src/third.c src/plat.c src/key.c \
       src/stems.c src/cover.c src/link.c src/dvs.c src/rekordbox.c src/playlist.c third_party/yxml/yxml.c third_party/xwax/lut.c third_party/xwax/timecoder.c \
       src/m4a.c $(wildcard third_party/faad2/libfaad/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
-      src/cuering.c
+      src/cuering.c src/remote_copy.c
 HDR = src/session.inc src/s2mk1.inc src/link_cache.inc third_party/stb_image.h src/od2.h src/plat.h src/m4a.h src/cuering.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h)
 
 CFLAGS  ?= -O3
@@ -54,7 +54,7 @@ endif
 MUSIC   ?= $(HOME)/Music
 NAME    = decks4all-$(VERSION)
 
-.PHONY: pocket host drawcount aarch64 port linux windows macos source dist test clean fetch-sdl-windows print-src sd
+.PHONY: pocket host drawcount aarch64 port linux windows macos source switch dist test clean fetch-sdl-windows print-src sd
 
 print-src:                     # used by platform/macos/build_macos.sh
 	@echo $(SRC)
@@ -194,6 +194,10 @@ windows: build/win/decks4all.exe
 macos:
 	bash ./platform/macos/build_macos.sh
 
+# ---- Nintendo Switch homebrew ------------------------------------------------------
+switch:
+	bash platform/switch/build_switch.sh
+
 # ---- source archives + the Mac build kit ----------------------------------------
 # Everything needed to build, without build output or downloaded SDL2 for Windows.
 source:
@@ -203,7 +207,7 @@ source:
 	git archive --prefix=$(NAME)/ -o dist/$(NAME)-source.zip refs/tags/$(VERSION)
 	git archive --prefix=$(NAME)-macOS/ -o dist/$(NAME)-macOS.zip refs/tags/$(VERSION)
 
-dist: port linux windows source
+dist: port linux windows source switch
 
 clean:
 	rm -rf build dist
@@ -229,6 +233,7 @@ checks: host tempo-test
 	sh test/remote_touch.sh
 	sh test/fn_layer.sh
 	sh test/mixer_mode.sh
+	sh test/cache_long.sh
 
 .PHONY: tempo-test
 tempo-test: build/tempo_test

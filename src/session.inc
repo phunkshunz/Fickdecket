@@ -19,6 +19,7 @@ static Uint32 g_session_next;
 static double wall_now(void) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); return ts.tv_sec + ts.tv_nsec / 1e9; }
 
 static void session_save(void) {
+    if (remote_library_client()) return;               /* the slave plays nothing itself */
     Uint32 now = SDL_GetTicks();
     if (now < g_session_next) return;
     g_session_next = now + (getenv("OD2_TEST") ? 0 : 1000);   /* tests run faster than real time */
@@ -40,6 +41,7 @@ static void session_save(void) {
 static void session_clean(void) { if (g_session_path[0]) remove(g_session_path); }
 
 static void session_restore(void) {
+    if (remote_library_client()) return;
     snprintf(g_session_path, sizeof g_session_path, "%s/session.txt", g_data);
     FILE *f = fopen(g_session_path, "r"); if (!f) return;
     char line[1400]; double t = 0; int n = 0;

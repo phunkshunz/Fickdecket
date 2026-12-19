@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.6.1
+
+- Fixed the Deck B client grid editor in single-deck library sharing. The client now opens the temporary local track copy instead of forwarding the editor to the host.
+- Restored local editor controls on that client, including START tap-to-play and the START-plus-hotcue hold behavior.
+- Added an offline regression covering the Deck B client topology and local editor playback.
+
+## 1.6.0
+
+- **Client headphone cue for library sharing.** The host remains the only
+  master-audio renderer. When a controller loads a track, the host transfers a
+  temporary source copy to the client so its headphone cue can be rendered
+  locally without duplicating the master output.
+- **Local grid preview.** In two-device single-deck mode, the controller opens
+  the temporary copy in its own grid editor preview. Host deck transport and
+  grid ownership remain authoritative.
+- Added loopback coverage for temporary transfer, cue-only output, and local
+  grid preview.
+
+## 1.5.9
+
+- **Fixed two-device library sharing.** In single-deck multiplayer with
+  library sharing, device B's buttons did not work: its library view was
+  empty, folder navigation corrupted the path being scanned, and — most
+  visibly — its transport and jog controls did nothing because the host's
+  engine never rendered deck B.
+  - The controller's per-client library is now seeded on first contact,
+    mirroring the three-device host behaviour.
+  - `client_lib_navigate()` no longer frees the path it was just given — a
+    use-after-free that made folder opens read garbage and, at random, open
+    the wrong entry or an empty folder.
+  - The grid editor opens for the two-device host as well as the three-device
+    host.
+  - A single-deck library host now renders deck B (audio, crossfader, sync
+    and the controller's jog/FX) even though its screen shows only deck A.
+    Deck B's play, cue, sync, jog and FX now actually reach the audio thread.
+
+## 1.5.8
+
+- **Independent browsing** in three-device multiplayer. Each controller now
+  has its own library view: changing a folder or tab on one device no longer
+  affects the other devices. The host's own browser is never disturbed by
+  controller navigation. Supported tabs: FOLDERS, FAVORITES, PLAYLISTS,
+  PREPARE, HISTORY — each fully independent per controller.
+- **Independent grid editor**: opening the grid editor on one controller no
+  longer shows it on the host screen or the other controller.
+
 ## 1.5.7
 
 - **Shared browser** keeps the five tabs and FN shortcuts from 1.5.6. A

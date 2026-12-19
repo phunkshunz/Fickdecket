@@ -1,4 +1,4 @@
-# PHKNZ DJ pocket 8
+# PHKNZ DJ pocket 9
 
 En R36S. Två däck. Traktor Kontrol S2 MK1 som kontroller och ljudkort.
 
@@ -52,6 +52,26 @@ Rutan visar **S2: MASTER + HEADPHONES** när allt sitter rätt.
 | MAIN / CUE VOL | Volym direkt i S2:ans hårdvara |
 
 Lamporna visar PLAY, CUE, SYNC, hot cues, loop, förlyssning, eko, REC och VU-mätare.
+
+## Två konsoler: master + slav (nytt i version 9)
+
+Mastern spelar **båda** däcken och allt ljud, och S2:an sitter på den. Slaven är "dum":
+den visar däck B och styr det på mastern. Däcken kan aldrig glida isär, allt spelas i mastern.
+Bygger på decks4all 1.6.1 (två enheter med delat bibliotek).
+
+1. Öppna `PHKNZ-DJ-pocket/pad.conf` på båda korten.
+2. Master-kortet: ta bort `#` före `PHKNZ_ROLE=master`. Slav-kortet: före `PHKNZ_ROLE=slave`.
+3. **Med USB-kabel:** strömförsörjd hubb i masterns OTG-port. I hubben: S2:an och en USB-C-kabel
+   till slavens OTG-port. Laddare i DC-porten på båda.
+   **Med wifi:** en USB-wifisticka i varje konsol, samma nätverk.
+4. Starta appen på båda. Mastern visar *väntar på slaven*, slaven *letar efter mastern*.
+   Under inställningar → MULTIPLAYER står **CONNECTED** när de hittat varandra.
+
+Slaven bläddrar i masterns låtar. Låtarna behöver bara ligga på master-kortet.
+Slavens egen hörlursutgång kan förlyssna däck B.
+
+**USB-kabeln fungerar bara om slavens kärna har USB-enhetsläge.** Står det
+`USB-NET: no UDC` i slavens `log.txt` går det inte via kabel med den firmwaren. Använd wifi då.
 
 ## Nytt i version 8
 
