@@ -1681,6 +1681,8 @@ static void continuous(float dt) {
     g_ui.start_held = g_held[B_START] && g_start_armed && !g_held[B_SELECT];
 }
 
+#include "session.inc"
+
 /* once analysis is known, park a freshly loaded deck on its auto cue */
 static void apply_pending_cues(void) {
     for (int k = 0; k < 2; k++) {
@@ -1974,6 +1976,7 @@ static void run_cmd(const char *c) {
     else if (IS("mono")) { g_set.master_mono = (int)v; g_eng.master_mono = (int)v; }
     else if (IS("subsel")) g_ui.sub_sel = (int)v;
     else if (IS("sub")) { g_ui.sub = (int)v; g_ui.sub_sel = 0; }
+    else if (IS("crash")) { od2_log("test: crash"); fflush(NULL); _exit(134); }   /* crash-guard test */
     else if (!strncmp(c, "s2=", 3)) {                 /* s2=01 00 ..: one S2 MK1 HID report in hex */
         uint8_t mb[64]; int mn = 0; const char *p = c + 3;
         while (*p && mn < 64) { char *e2; long x = strtol(p, &e2, 16); if (e2 == p) break; mb[mn++] = (uint8_t)x; p = e2; while (*p == ' ' || *p == '_') p++; }
@@ -2181,8 +2184,10 @@ static int run_test(void) {
     if (arr) { char h[44] = {0}; fwrite(h, 1, 44, arr); }
     float buf[512 * 2]; int16_t s16[512 * 2];
     double t = 0, next_log = 0; int ci = 0; long frames_out = 0; int silent_blocks = 0, playing_blocks = 0;
+    session_restore();
     while (t < dur) {
         while (ci < nc && cmds[ci].t <= t) run_cmd(cmds[ci++].c);
+        session_poll(); session_save();
         if (g_ui.relayout) {                           /* Text size changed in Settings */
             g_ui.relayout = 0; screen_pick(g_phys_w, g_phys_h);
             if (g_shot_r) ui_init(g_shot_r);           /* the shot surface fits any Text size */
@@ -2247,6 +2252,7 @@ static int run_test(void) {
     }
     library_close();
     guide_clear();
+    session_clean();
     engine_close();
     return 0;
 }
@@ -2434,6 +2440,7 @@ int main(int argc, char **argv) {
     double last = now_seconds(), fps_t = last, next_frame = last; int frames = 0;
     double work_acc = 0; int work_n = 0;
     double next_mem = last + 15;
+    session_restore();                                 /* PHKNZ: after a crash, the same set again */
     while (!g_quit) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -2737,7 +2744,7 @@ int main(int argc, char **argv) {
         gain_persist();
         browser_resort_when_analysed();
         if (mapping_midi_poll() > 0) g_last_input = now_seconds();
-        apply_pending_cues();
+        apply_pending_cues(); session_poll(); session_save();
         editor_poll();
         const char *m = deck_message(); if (m) ui_toast("%s", m);
         if (g_ui.relayout) { g_ui.relayout = 0; text_size_apply(r); }
@@ -2807,6 +2814,7 @@ int main(int argc, char **argv) {
     }
     dvs_quit();
     link_stop();
+    session_clean();                                   /* normal quit: nothing to put back */
     od2_log("quit");
     if (g_ui.sub == 1) mapping_save();
     editor_close();

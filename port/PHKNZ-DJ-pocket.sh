@@ -97,15 +97,25 @@ s2_allow
 ( while sleep 2; do s2_allow; done ) >/dev/null 2>&1 &
 s2_watch=$!
 trap 'kill $s2_watch 2>/dev/null; speaker_restore 2>/dev/null' EXIT
-if [ -x "$solo_bin" ]; then
-    "$solo_bin"
-    status=$?
-elif [ -x /lib/ld-linux-aarch64.so.1 ]; then
-    /lib/ld-linux-aarch64.so.1 "$solo_bin"
-    status=$?
-else
-    echo "No executable permission or ARM64 loader"; status=126
-fi
+# Crash guard: if the app dies (anything but a normal quit), start it again at
+# once. It reopens the same tracks at the same place and tempo (data/session.txt).
+# At most 5 restarts within two minutes, so a broken card can't loop forever.
+run_app() {
+    if [ -x "$solo_bin" ]; then "$solo_bin"
+    elif [ -x /lib/ld-linux-aarch64.so.1 ]; then /lib/ld-linux-aarch64.so.1 "$solo_bin"
+    else echo "No executable permission or ARM64 loader"; return 126; fi
+}
+restarts=0; window=$(date +%s)
+while :; do
+    run_app; status=$?
+    [ "$status" -eq 0 ] || [ "$status" -eq 126 ] && break
+    now=$(date +%s)
+    if [ $((now - window)) -gt 120 ]; then restarts=0; window=$now; fi
+    restarts=$((restarts + 1))
+    [ "$restarts" -gt 5 ] && { echo "PHKNZ DJ pocket: crashed $restarts times in two minutes, giving up"; break; }
+    echo "PHKNZ DJ pocket: crashed (exit $status) -- restart $restarts"
+    sleep 1
+done
 kill $s2_watch 2>/dev/null
 echo "PHKNZ DJ pocket exit=$status"
 if type pm_finish >/dev/null 2>&1; then pm_finish; fi
