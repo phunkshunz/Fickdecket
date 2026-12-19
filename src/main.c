@@ -289,6 +289,24 @@ static void browser_resort_when_analysed(void) {
         if (m == SORT_BPM || m == SORT_BPM_DESC || m == SORT_LENGTH) { if (list_view()) browser_sort_list(g_set.list_sort); else browser_sort(m); }
     }
     was_done = done;
+    /* PHKNZ: PASSAR IHOP follows the deck on air -- re-sort when it changes or the list opens */
+    static int was_open; static long ref_sig = -1;
+    if (g_set.sort == SORT_MATCH && !list_view() && !g_lib_filter[0] && g_bd.move < 0) {
+        double rb = 0; int rk = -1, who = library_match_ref(&rb, &rk);
+        long sig = who < 0 ? -2 : who * 100000000L + (long)lround(rb * 10) * 1000 + rk + 1;
+        if (sig != ref_sig || (g_ui.browser && !was_open)) {
+            ref_sig = sig; browser_sort(SORT_MATCH);
+            if (g_ui.browser && who >= 0) { char kb[48] = ""; key_label(g_eng.deck[who].track->key, g_eng.deck[who].track->key_det, kb, sizeof kb);
+                ui_toast("PASSAR IHOP MED %c: %.1f BPM %s", 'A' + who, rb, kb); }
+        }
+    }
+    was_open = g_ui.browser;
+}
+void browser_match_toggle(void) {                      /* S2: SHIFT + LOAD */
+    static int prev = SORT_TITLE;
+    if (g_set.sort == SORT_MATCH) { browser_sort(prev); ui_toast("SORTERING: %s", SORT_NAMES[prev]); }
+    else { prev = g_set.sort; browser_sort(SORT_MATCH); ui_toast("SORTERING: PASSAR IHOP"); }
+    g_ui.browser = 1;
 }
 
 static void browser_tab(int t) {
@@ -1933,6 +1951,7 @@ static void run_cmd(const char *c) {
     else if (IS("waitlib")) { for (int i = 0; i < 1500 && !atomic_load(&g_lib.done); i++) SDL_Delay(20); }
     else if (IS("bpmrange")) { folder_range_set(g_lib.root, (int)v); g_ui.reanalyse = 1; }
     else if (IS("sort")) browser_sort((int)v);
+    else if (IS("libdump")) { char b[1024] = ""; for (int i = 0; i < g_lib.n && strlen(b) < 900; i++) if (g_lib.e[i].kind == LIB_TRACK) { char t[96]; snprintf(t, sizeof t, "%s %.0f | ", g_lib.e[i].title, g_lib.e[i].bpm); strcat(b, t); } od2_log("libdump: %s", b); }
     /* browser tests: press=<button>, hold / unhold=<button>, tab=n, search=text, plnew=name,
      * pladd=name (the highlighted row), fav, bmenu, bpick, bcols, bkeys=text, bmove, dsel=n */
     else if (IS("press") && eq && eq[1] >= '0' && eq[1] <= '9') {

@@ -14,6 +14,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <math.h>
 #include "plat.h"
 
 Library g_lib;
@@ -248,7 +249,39 @@ static int worker(void *p) {
 }
 
 /* ---- sorting -------------------------------------------------------------------- */
-const char *SORT_NAMES[NSORT] = { "FILE NAME", "TITLE", "ARTIST", "BPM LOW-HIGH", "BPM HIGH-LOW", "KEY (CAMELOT)", "LENGTH", "NOT PLAYED FIRST" };
+const char *SORT_NAMES[NSORT] = { "FILE NAME", "TITLE", "ARTIST", "BPM LOW-HIGH", "BPM HIGH-LOW", "KEY (CAMELOT)", "LENGTH", "NOT PLAYED FIRST", "PASSAR IHOP" };
+
+/* PHKNZ: PASSAR IHOP -- tracks close in tempo and key to the deck on air
+ * (the playing deck; if both play, the louder one) come first. */
+int library_match_ref(double *bpm, int *key) {
+    int best = -1; float loud = -1;
+    for (int k = 0; k < 2; k++) {
+        const Deck *d = &g_eng.deck[k];
+        if (!d->track || !atomic_load(&d->track->analysed)) continue;
+        float l = (d->playing ? 10.f : 0.f) + d->volume;
+        if (l > loud) { loud = l; best = k; }
+    }
+    if (best < 0) return -1;
+    const Deck *d = &g_eng.deck[best];
+    *bpm = deck_bpm(d);
+    *key = key_resolve(d->track->key, d->track->key_det);
+    return best;
+}
+static double g_ref_bpm; static int g_ref_key = -1;
+static float match_score(const LibEntry *e) {
+    if (e->state != 1 || e->bpm <= 0 || g_ref_bpm <= 0) return 1e9f;
+    double best = 1e9;
+    for (double m = 0.5; m <= 2.01; m *= 2) { double p = fabs(e->bpm * m - g_ref_bpm) / g_ref_bpm * 100; if (p < best) best = p; }
+    float s = (float)best;                                     /* 1 point per % of tempo */
+    int k = key_resolve(e->key, e->key_det);
+    if (k >= 0 && g_ref_key >= 0) {
+        int a = key_camelot(k), b = key_camelot(g_ref_key), la = k < 12, lb = g_ref_key < 12;
+        int dn = abs(a - b); if (dn > 6) dn = 12 - dn;
+        int kd = dn + (la != lb ? (dn ? 2 : 1) : 0);           /* same 0, +-1 or other letter 1 */
+        s += kd <= 1 ? kd * 1.5f : 3.f + kd;
+    } else s += 4.f;
+    return s;
+}
 
 static int g_sort_mode;
 static int cmp_sorted(const void *a, const void *b) {
@@ -275,6 +308,7 @@ static int cmp_sorted(const void *a, const void *b) {
             if ((x->duration > 0) != (y->duration > 0)) return (y->duration > 0) - (x->duration > 0);
             c = x->duration < y->duration ? -1 : x->duration > y->duration; break;
         case SORT_UNPLAYED: c = (library_played(x->path) > 0) - (library_played(y->path) > 0); break;
+        case SORT_MATCH: { float a = match_score(x), b = match_score(y); c = a < b ? -1 : a > b; break; }
         }
         if (c) return c;
     }
@@ -287,6 +321,7 @@ void library_sort(int mode) {
     if (!g_lib.mu || g_lib.n < 2) return;
     SDL_LockMutex(g_lib.mu);
     g_sort_mode = mode < 0 || mode >= NSORT ? 0 : mode;
+    if (g_sort_mode == SORT_MATCH && library_match_ref(&g_ref_bpm, &g_ref_key) < 0) { g_ref_bpm = 0; g_ref_key = -1; }
     qsort(g_lib.e, g_lib.n, sizeof(LibEntry), cmp_sorted);
     SDL_UnlockMutex(g_lib.mu);
 }

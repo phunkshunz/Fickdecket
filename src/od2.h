@@ -627,7 +627,8 @@ void library_parent(const char *dir, char *out, size_t n);   /* "" at the top */
 void library_note(const char *path, const AnalysisResult *r);
 void library_set_grid(const char *path, double bpm, int user_grid);
 void library_set_damaged(const char *path, int bad);      /* marks the browser row and remembers it */
-enum { SORT_NAME, SORT_TITLE, SORT_ARTIST, SORT_BPM, SORT_BPM_DESC, SORT_KEY, SORT_LENGTH, SORT_UNPLAYED, NSORT };
+enum { SORT_NAME, SORT_TITLE, SORT_ARTIST, SORT_BPM, SORT_BPM_DESC, SORT_KEY, SORT_LENGTH, SORT_UNPLAYED, SORT_MATCH, NSORT };
+int library_match_ref(double *bpm, int *key);   /* PHKNZ: the deck PASSAR IHOP compares with (-1 none) */
 extern const char *SORT_NAMES[NSORT];
 void library_sort(int mode);                 /* re-sort the folder on screen (folders stay first) */
 void library_data_dir(const char *data);     /* loads per-folder ranges and this set's played tracks */
@@ -726,6 +727,7 @@ void mix_load(int k);
 void mapping_s2_inject(const unsigned char *p, int n);
 void browser_key(int b);
 int mapping_s2_status(void);
+void browser_match_toggle(void);
 /* PHKNZ: record the master to data/recordings (record.c) */
 void rec_init(const char *data_dir);
 void rec_push(const float *stereo, int frames);

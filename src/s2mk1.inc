@@ -175,7 +175,7 @@ static void s2_report1(const uint8_t *p) {
         if (s2_edge(p, o, 0x0E, s->gpress) > 0) gain_step(k, 0);
         if (s2_edge(p, o, 0x0E, s->rpress) > 0) { if (sh) deck_reloop(d); else deck_loop_toggle(d); }
         if (s2_edge(p, o, 0x0E, s->lpress) > 0) action_down(ACT_QUANTIZE);
-        if (s2_edge(p, o, 0x0B, s->load) > 0) mix_load(k);
+        if (s2_edge(p, o, 0x0B, s->load) > 0) { if (sh) browser_match_toggle(); else mix_load(k); }
     }
     if (s2_edge(p, o, 0x0E, S2_BROWSE_PRESS) > 0 && !s2_blocked()) {
         if (!g_ui.browser) g_ui.browser = 1;
