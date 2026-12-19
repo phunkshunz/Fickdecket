@@ -129,6 +129,7 @@ pocket: build/decks4all.aarch64
 	cp port/$(POCKET).sh build/pocket/
 	cp -r port/$(POCKET)/. build/pocket/$(POCKET)/
 	cp LICENSE THIRD_PARTY.md assets/decks4all-splash.png build/pocket/$(POCKET)/
+	cp -r mac build/pocket/$(POCKET)/Mac
 	cp build/decks4all.aarch64 build/pocket/$(POCKET)/
 	$(ZIG) objcopy --strip-all $(ARM_LIB)/libSDL2-2.0.so.0 build/pocket/$(POCKET)/libs/libSDL2-2.0.so.0
 	cp cross/LICENSE-SDL2.txt build/pocket/$(POCKET)/libs/

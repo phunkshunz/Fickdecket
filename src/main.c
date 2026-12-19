@@ -2012,7 +2012,7 @@ static void run_cmd(const char *c) {
     else if (IS("anstate")) { int a, b, c, st = library_analyse_all_state(&a, &b, &c); od2_log("anstate: %d %d/%d new %d", st, a, b, c); }
     else if (IS("rec")) rec_start();
     else if (IS("recstop")) rec_stop();
-    else if (IS("crash")) { od2_log("test: crash"); fflush(NULL); _exit(134); }   /* crash-guard test */
+    else if (IS("crash")) { od2_log("test: crash"); fflush(NULL); abort(); }   /* crash-guard test */
     else if (!strncmp(c, "s2=", 3)) {                 /* s2=01 00 ..: one S2 MK1 HID report in hex */
         uint8_t mb[64]; int mn = 0; const char *p = c + 3;
         while (*p && mn < 64) { char *e2; long x = strtol(p, &e2, 16); if (e2 == p) break; mb[mn++] = (uint8_t)x; p = e2; while (*p == ' ' || *p == '_') p++; }
